@@ -1,93 +1,124 @@
-# Aftersales Lead Management using Ontology
+# Aftersales Lead Engine
 
+Capstone 1 - Aftersales Lead Management using Ontology and Agentic AI.
 
+An ontology-led, human-approved lead engine. It connects every aftersales signal to the
+machine it concerns, applies the 15 business rules as code, and gives each dealer a ranked,
+explained list of follow-ups that a person approves before any customer is contacted.
 
-## Getting started
+On the Case1 trainee dataset (as of 3 Nov 2026) it produces **16 leads** across 4 dealers,
+3 warranty reviews, 3 review tasks, and correctly does not pursue 18 machines, with zero
+outreach to restricted customers.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## 1. Prerequisites
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+| Item | Needed for |
+| --- | --- |
+| Python 3.11+ (with pip and venv) | Everything |
+| `data/Case1_Aftersales_Lead_Management_Trainee_Data.xlsx` | Input (already included) |
+| Packages in `requirements.txt` | Core engine, tests, workflow, dashboard, tool server |
+| Azure OpenAI resource with a **GPT-4o deployment** | AI features (copilot, rewrites, drafts, reviews). Everything else runs without it |
 
-## Add your files
+No GPU, database server or cloud account is required (SQLite is used locally).
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## 2. Setup
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## 3. Run
+
+| Command | What it does |
+| --- | --- |
+| `python run_pipeline.py` | Evaluates all 40 machines; writes `outputs/leads.csv`, `machine_decisions.csv`, `dq_log.csv`, `lead_explanations.md` |
+| `python run_pipeline.py --fast-lane AST013 --subsystem Hydraulics` | Injects a simulated Critical alert; the new urgent lead is pinned to the top |
+| `python -m pytest -q` | 90+ tests: all 40 expected outcomes, every rule, scores, workflow, guards, evaluation, GPT-4o layer (fake client) |
+| `streamlit run app.py` | Dealer dashboard: queue, explanations, GPT-4o rewrite/draft/review, copilot chat, approve/reject, outcomes, fast lane |
+| `python -m lead_engine.workflow AST001` | LangGraph run for one machine: pauses for human approval, then resumes |
+| `python -m lead_engine.voice_copilot DLR01` | Dealer copilot (text mode; plug in speech-to-text and text-to-speech) |
+| `python -m lead_engine.mcp_server` | MCP tool server (stdio) shared by workflow, UI and voice |
+
+## 4. How it works
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.tavant.com/tavant-aia/aftersales-lead-management-using-ontology.git
-git branch -M main
-git push -uf origin main
+Excel (12 data sheets)
+  -> ingest.py      type, normalize, data-quality log            (step 2)
+  -> ontology.py    machine-centred graph (networkx)              (step 3)
+  -> signals.py     evidence + 45-day rolling correlation (BR04)  (step 4)
+  -> rules.py       BR01-BR15 as code: gates, suppressions        (step 5)
+  -> scoring.py     0-100 score, band; offers and routing         (step 6)
+  -> explain.py     BR15 explanation (+ optional LLM polish)      (step 7)
+  -> store.py       approvals and outcomes linked to signals      (step 8)
+  workflow.py (LangGraph) and mcp_server.py wrap the same functions.
 ```
 
-## Integrate with your tools
+The LLM never decides eligibility, consent, suppression, scoring or routing. It is used only
+to polish explanation wording, and a guard rejects any rewrite that drops a record ID.
 
-* [Set up project integrations](https://gitlab.tavant.com/tavant-aia/aftersales-lead-management-using-ontology/-/settings/integrations)
+## 5. Project layout
 
-## Collaborate with your team
+```
+config.yaml                 as-of date, rule windows, scoring weights, LLM provider
+run_pipeline.py             command-line run
+app.py                      Streamlit router: sidebar + pages (About Project, Lead Engine, Human in the Loop)
+ui/                         one module per page, plus diagrams.py (Graphviz DOT strings)
+lead_engine/
+  config.py models.py       configuration and data classes
+  ingest.py ontology.py     load, normalize, data quality; ontology graph
+  signals.py rules.py       correlation; BR01-BR15
+  scoring.py explain.py     score and band; BR15 explanation
+  llm.py                    Azure OpenAI GPT-4o client (keys from .env / secrets)
+  ai.py                     GPT-4o rewrite, customer draft, LLM-as-a-judge (with guards)
+  copilot.py                GPT-4o copilot with read-only tool calling
+  engine.py                 pipeline + fast lane
+  store.py                  SQLite: decisions, approvals, outcomes
+  workflow.py               LangGraph with human-approval interrupt
+  evaluation.py             accuracy, score checks, sensitivity, guard self-test, live GPT-4o evaluation, cost
+  mcp_server.py             MCP tools (works with mcp 1.x FastMCP and 2.x MCPServer)
+  voice_copilot.py          dealer voice copilot (extension)
+tests/                      expected_outcomes.csv + rule, workflow and guard tests
+```
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+## 6. Design interpretations (state these when presenting)
 
-## Test and Deploy
+- As-of date 3 Nov 2026 (configurable in `config.yaml`).
+- BR04 uses a rolling 45-day window; older quotes on the same subsystem link to newer evidence (BR06/BR07).
+- IDs with an H prefix (ROH, INH, TEH) are routine history: kept for BR09, not treated as new evidence.
+- Standalone maintenance leads only where hours reach the due point or an inspection confirms it;
+  date-only overdue machines get maintenance as a secondary offer.
+- Warranty-covered wear items (Brakes, Tires) go to review unless already quoted as customer-pay.
+- Expired contracts are re-offered only when they expired within 60 days, BR10 passes and there is no known open condition (BR11).
+- Scoring weights and priority-band follow-up targets are proposals; tune them in `config.yaml`.
 
-Use the built-in continuous integration in GitLab.
+## 7. Connecting Azure OpenAI GPT-4o
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+1. In the Azure portal, open your Azure OpenAI resource and note the **endpoint** and a **key**
+   (Keys and Endpoint). In Azure AI Foundry, note the **deployment name** of your GPT-4o model.
+2. Copy `.env.example` to `.env` and fill in:
+   ```
+   AZURE_OPENAI_API_KEY=<your key>
+   AZURE_OPENAI_ENDPOINT=https://<your-resource-name>.openai.azure.com/
+   AZURE_OPENAI_DEPLOYMENT=<your GPT-4o deployment name>
+   AZURE_OPENAI_API_VERSION=2024-10-21
+   ```
+   (Alternatively use `.streamlit/secrets.toml`; see `.streamlit/secrets.toml.example`.)
+3. Run `streamlit run app.py` and click **Test connection** in the sidebar.
 
-***
+Use an API version your resource supports (check the Azure OpenAI documentation if 2024-10-21 is rejected).
+`.env` and `secrets.toml` are in `.gitignore`; never commit keys or paste them into chat or code.
 
-# Editing this README
+What GPT-4o does, and does not do:
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+| Feature | Where | Guard |
+| --- | --- | --- |
+| Rewrite the BR15 explanation in plain English | Lead detail, "GPT-4o rewrite" | Rejected if any record ID is dropped; original shown instead |
+| Draft a customer message | Lead detail, "Draft customer message" | Draft only, never sent; permitted channel only; Do Not Contact blocked; rejected if it contains a price or internal ID |
+| Review an explanation (LLM-as-a-judge) | Lead detail, "Review explanation" | Deterministic citation checks always run alongside |
+| Ask the copilot | "Ask the copilot" tab | Read-only tools, dealer scope enforced in the tools, cannot approve or contact |
+| Rules, scoring, routing, consent, approvals | Never | Deterministic code only |
 
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Set `llm.polish_on_run: true` in `config.yaml` to have GPT-4o rewrite every lead explanation during
+`run_pipeline.py` (slower and uses tokens). Set `llm.provider: none` to switch all AI features off.

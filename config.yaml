@@ -1,0 +1,46 @@
+# Aftersales Lead Engine configuration
+data_file: data/Case1_Aftersales_Lead_Management_Trainee_Data.xlsx
+currency_symbol: "$"              # workbook amounts have no currency column; shown with this symbol
+as_of_date: "2026-11-03"          # all time windows are measured from this date
+
+windows:                           # days, from the Business Rules sheet
+  consolidation: 45                # BR04, rolling window
+  telematics_repeat: 30            # BR08
+  quote_followup: 14               # BR06
+  declined_reengage: 30            # BR07
+  renewal: 60                      # BR12
+  recent_expiry: 60                # design choice: re-offer recently expired contracts
+  callback_default: 30             # BR09, "call back in 30 days"
+
+contract_eligibility:              # BR10
+  max_age_years: 7
+  max_hours: 8000
+
+scoring:                           # transparent 0-100 score (weights are proposals)
+  severity: {Critical: 30, High: 22, Medium: 12, Low: 4}
+  inspection_severity: 12          # inspection finding without an alert
+  base_severity: 4                 # maintenance / contract leads
+  corroboration: {one: 5, two: 15, three_plus: 25, repeat_bonus: 5, engagement_bonus: 5}
+  value_max: 20                    # scaled against the largest quote in the data
+  fixed_value: 8                   # maintenance and contract leads
+  urgency: 15
+  recency: {within_7: 10, within_30: 6, older: 2}
+  bands: {High: 70, Medium: 40}
+
+wear_subsystems: [Brakes, Tires]  # warranty usually excludes wear items -> review unless already quoted
+
+llm:
+  provider: azure_openai           # azure_openai | none  (none = deterministic text only)
+  temperature: 0.2
+  max_tokens: 700
+  polish_on_run: false             # true = GPT-4o rewrites every explanation during the batch run
+  copilot_max_tool_rounds: 6
+  pricing:                         # ASSUMPTION: confirm against your Azure agreement (deployment type and region change it)
+    currency: USD
+    input_per_million_tokens: 2.50
+    output_per_million_tokens: 10.00
+  # Keys come from .env or .streamlit/secrets.toml: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT,
+  # AZURE_OPENAI_DEPLOYMENT (your GPT-4o deployment name), AZURE_OPENAI_API_VERSION
+
+storage:
+  sqlite_path: outputs/lead_engine.db

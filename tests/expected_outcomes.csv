@@ -1,0 +1,41 @@
+asset_id,outcome,offer,reason_hint
+AST001,LEAD,OFF01,Overheating after budget-declined cooling repair (BR07)
+AST002,LEAD,OFF02,Hours past maintenance due point (BR09)
+AST003,LEAD,OFF05,Valid open quote not followed up in 14 days (BR06)
+AST004,LEAD,OFF03,Contract ends within 60 days (BR12)
+AST005,WARRANTY_REVIEW,,Critical hydraulic alert under base warranty (BR08 BR13)
+AST006,LEAD,OFF01,Budget decline over 30 days ago plus new alerts (BR07)
+AST007,LEAD,OFF05,Open quote plus new vibration alerts (BR06 BR08)
+AST008,LEAD,OFF02,Maintenance due by hours and inspection (BR09)
+AST009,SUPPRESSED,,Do Not Contact (BR03)
+AST010,LEAD,OFF05,Open tire quote; Account Manager Only approval (BR06 BR03)
+AST011,WARRANTY_REVIEW,,Repeated DPF faults under warranty (BR13)
+AST012,LEAD,OFF03,Recently expired contract; BR10 passes (BR12)
+AST013,LEAD,OFF01,New inspection finding re-engages expired quote
+AST014,LEAD,OFF02,Maintenance due by hours and inspection (BR09)
+AST015,LEAD,OFF01,Repeated High cooling alerts (BR08)
+AST016,LEAD,OFF03,Renewal window plus customer request (BR12)
+AST017,REVIEW,,Warranty vs wear item (BR13 BR14)
+AST018,REVIEW,,Non-budget decline with new evidence (BR07 BR14)
+AST019,SUPPRESSED,,Do Not Contact (BR03)
+AST020,ATTACH_TO_REPAIR,,Open cooling repair RO020 (BR05)
+AST021,BEING_WORKED,,Quote followed up 1 Nov (BR06)
+AST022,REVIEW,,Machine marked Sold (BR01 BR14)
+AST023,NO_LEAD,,No qualifying evidence
+AST024,DEFERRED,,Budget decline under 30 days ago (BR07)
+AST025,NO_LEAD,,Low cleared event only (BR08)
+AST026,ATTACH_TO_REPAIR,,Open engine repair RO026 (BR05)
+AST027,BEING_WORKED,,Draft quote in progress (BR06)
+AST028,NO_LEAD,,Low cleared duplicate events (BR08)
+AST029,SUPPRESSED,,Do Not Contact and Storage (BR03 BR01)
+AST030,NO_LEAD,,Resolved by completed repair
+AST031,WARRANTY_REVIEW,,Fuel pressure faults under warranty (BR13)
+AST032,DEFERRED,,Customer asked to call back (BR09)
+AST033,LEAD,OFF01,Repeated Medium battery alerts (BR08)
+AST034,NO_LEAD,,Cleared events resolved by battery replacement
+AST035,NO_LEAD,,Clean inspection; maintenance by date only
+AST036,WON,,Quote accepted
+AST037,LEAD,OFF01,Tires at replacement threshold (inspection)
+AST038,LEAD,OFF05,Two open quotes merged plus new alert (BR04 BR06)
+AST039,SUPPRESSED,,Do Not Contact and Storage (BR03 BR01)
+AST040,NO_LEAD,,No qualifying evidence

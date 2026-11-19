@@ -1,0 +1,29 @@
+severity,entity,record_id,issue
+WARN,asset,AST022,Status Operating/Sold (BR01)
+WARN,asset,AST029,Status Storage/Owned (BR01)
+WARN,asset,AST039,Status Storage/Owned (BR01)
+WARN,contract,CTR005,Contract starts before machine install date
+WARN,contract,CTR010,Contract starts before machine install date
+WARN,contract,CTR011,Contract starts before machine install date
+WARN,contract,CTR017,Contract starts before machine install date
+WARN,contract,CTR022,Contract starts before machine install date
+WARN,contract,CTR028,Contract starts before machine install date
+WARN,contract,CTR029,Contract starts before machine install date
+WARN,contract,CTR034,Contract starts before machine install date
+WARN,contract,CTR035,Contract starts before machine install date
+INFO,asset,AST012,Last Service Date older than completed repair order (2026-03-31)
+INFO,asset,AST013,Last Service Date older than completed repair order (2026-03-30)
+INFO,asset,AST014,Last Service Date older than completed repair order (2026-03-29)
+INFO,asset,AST015,Last Service Date older than completed repair order (2026-03-28)
+INFO,asset,AST016,Last Service Date older than completed repair order (2026-03-27)
+INFO,asset,AST017,Last Service Date older than completed repair order (2026-03-26)
+INFO,asset,AST018,Last Service Date older than completed repair order (2026-03-25)
+INFO,asset,AST019,Last Service Date older than completed repair order (2026-03-24)
+INFO,asset,AST030,Last Service Date older than completed repair order (2026-10-16)
+INFO,asset,AST033,Last Service Date older than completed repair order (2026-03-10)
+INFO,asset,AST034,Last Service Date older than completed repair order (2026-10-19)
+INFO,asset,AST035,Last Service Date older than completed repair order (2026-03-08)
+INFO,asset,AST036,Last Service Date older than completed repair order (2026-03-07)
+INFO,asset,AST037,Last Service Date older than completed repair order (2026-03-06)
+INFO,asset,AST038,Last Service Date older than completed repair order (2026-03-05)
+INFO,telematics,"TE0281,TE0282,TE0283",Identical same-day events (count once)
