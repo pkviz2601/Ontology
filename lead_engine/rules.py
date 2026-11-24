@@ -26,8 +26,13 @@ def machine_gates(ctx: MachineContext, ontology_customer_dealer: str) -> tuple[s
         outcome = "SUPPRESSED"
     elif restriction == "ACCOUNT_MANAGER_ONLY":
         rr.append(RuleResult("BR03", "INFO", "Account Manager Only: account-manager approval required before contact"))
-    else:
+    elif restriction in ("STANDARD", "NONE", ""):
         rr.append(RuleResult("BR03", "PASS", "Standard consent; email and phone permitted"))
+    else:
+        # Fail closed: an unrecognised consent value is a data problem, not permission to contact.
+        rr.append(RuleResult("BR03", "REVIEW", f"Unrecognised contact restriction {restriction!r}; confirm consent before any outreach"))
+        rr.append(RuleResult("BR14", "REVIEW", "Consent unclear: review task instead of outreach"))
+        outcome = "REVIEW"
 
     if a["operational_status"] != "Operating":
         rr.append(RuleResult("BR01", "SUPPRESS", f"Machine is in {a['operational_status']}"))

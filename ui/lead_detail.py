@@ -313,8 +313,11 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
             if needs_am and role != "Account Manager":
                 st.error("Only the account manager can approve this lead.")
             else:
-                store.approve(opp, user, role, "APPROVED", reason, d.offer_id)
-                st.rerun()
+                try:  # the store re-checks BR03 and that the lead is still open
+                    store.approve(opp, user, role, "APPROVED", reason, d.offer_id)
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
         if b2.button("Reject", key=f"no-{opp}", icon=":material/close:"):
             try:
                 store.approve(opp, user, role, "REJECTED", reason, d.offer_id)

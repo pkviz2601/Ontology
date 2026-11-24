@@ -54,9 +54,11 @@ def explain_lead(opportunity_id: str) -> str:
 
 
 @server.tool()
-def check_rules(asset_id: str) -> list[dict]:
+def check_rules(asset_id: str) -> list[dict] | dict:
     """Outcome and rule results for every cluster on a machine."""
-    r = _RUN.results[asset_id]
+    r = _RUN.results.get(asset_id)
+    if r is None:
+        return {"error": f"unknown asset {asset_id}"}
     return [{"subsystem": d.subsystem, "outcome": d.outcome, "reason": d.reason,
              "rules": [vars(x) for x in d.rule_results]} for d in r.decisions]
 
@@ -64,15 +66,28 @@ def check_rules(asset_id: str) -> list[dict]:
 @server.tool()
 def approve_outreach(opportunity_id: str, approver: str, approver_role: str, decision: str,
                      reason: str = "", confirmed: bool = False, channel: str = "dashboard") -> dict:
-    """Human-only approval. Voice callers must pass confirmed=True after a read-back (VR01)."""
-    if channel == "voice" and not confirmed:
+    """Human-only approval. Callers must pass confirmed=True after a read-back (VR01).
+
+    Every caller-supplied token is normalised BEFORE it is used in a gate, so a differently cased
+    spelling cannot take a different path through the checks. BR03 is additionally enforced inside
+    Store.approve, which is the authoritative check; the copy here only gives a clearer error.
+
+    NOTE: `approver`, `approver_role`, `channel` and `confirmed` are all self-asserted by the caller
+    and nothing here authenticates them. VR01 is therefore fail-closed (any channel that is not the
+    dashboard must confirm), but it cannot be genuinely enforced until this server has authenticated
+    sessions and takes the identity and channel from the session rather than from arguments.
+    """
+    decision = str(decision or "").strip().upper()
+    if str(channel or "").strip().lower() != "dashboard" and not confirmed:
         return {"error": "Read the action back to the user and call again with confirmed=True"}
     d = _BY_ID.get(opportunity_id)
-    if d and "Account manager" in d.approvals_required and approver_role.lower() != "account manager" \
-            and decision == "APPROVED":
+    if d is None:
+        return {"error": f"unknown opportunity {opportunity_id}"}
+    if "Account manager" in d.approvals_required and decision == "APPROVED" \
+            and " ".join(str(approver_role or "").split()).lower() != "account manager":
         return {"error": "Account Manager Only customer: account-manager approval required (BR03)"}
     try:
-        return _STORE.approve(opportunity_id, approver, approver_role, decision.upper(), reason, d.offer_id if d else "", channel)
+        return _STORE.approve(opportunity_id, approver, approver_role, decision, reason, d.offer_id, channel)
     except ValueError as exc:
         return {"error": str(exc)}
 

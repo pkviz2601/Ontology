@@ -71,8 +71,10 @@ def load_dataset(cfg: Config) -> Dataset:
     consent = snake(raw["Contact Consent"])
     for col in ("email_permitted", "phone_permitted"):
         consent[col] = consent[col].astype(str).str.strip().str.lower().eq("yes")
-    consent["restriction"] = (consent["contact_restriction"].str.upper()
-                              .str.replace(" ", "_", regex=False))
+    # Strip before normalising: a stray space or hyphen in the source must not turn a
+    # Do Not Contact customer into an unrecognised value that the consent gate lets through.
+    consent["restriction"] = (consent["contact_restriction"].astype(str).str.strip().str.upper()
+                              .str.replace(r"[\s\-]+", "_", regex=True))
 
     assets = snake(raw["Assets"]).rename(columns={"assigned_dealer_id": "dealer_id"})
     assets["age_years"] = ((as_of - assets["install_date"]).dt.days / 365.25).round(2)

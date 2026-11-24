@@ -94,7 +94,7 @@ def evaluate_machine(asset_id: str, ont: Ontology, cfg: Config, extra_signals=No
                      urgent=res["urgent"], **base)
         if d.outcome == "LEAD":
             d.score, d.score_breakdown, d.band = score_cluster(c, cfg, max_quote, res["urgent"])
-            d.approvals_required = approvals
+            d.approvals_required = list(approvals)  # copy: one list per Decision, never shared
         decisions.append((d, c))
 
     # Secondary offers: maintenance by date, contract after repair (BR10 + BR11)
