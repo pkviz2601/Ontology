@@ -48,8 +48,9 @@ def render(ctx: dict) -> None:
     st.markdown(
         "`interrupt()` stops the graph and saves its state under a thread ID. Nothing downstream (recording, contact) "
         "can run until the approver resumes it with `Command(resume=...)`. The same rules are also enforced in the "
-        "data layer: `store.approve` accepts only open leads, requires a reason to reject, and `record_outcome` "
-        "accepts only approved leads. A person cannot skip the gate by calling a different screen or tool.")
+        "data layer: `store.approve` accepts only open leads, requires a reason to reject, enforces BR03, and "
+        "`record_outcome` accepts only approved leads - all inside one transaction, so a second writer cannot slip "
+        "between the check and the write. A person cannot skip the gate by calling a different screen or tool.")
 
     st.subheader("How to do it well")
     left, right = st.columns(2)
@@ -64,13 +65,20 @@ def render(ctx: dict) -> None:
             "- **Do not over-ask.** Only LEAD and uncertain cases reach a human; suppressed and no-lead machines do not.")
     with right:
         st.markdown(
-            "**Production hardening (not done yet in this prototype)**\n"
-            "- Enforce approver role **inside `store.approve`**. Today the Account Manager rule (BR03) is checked in the UI, so a direct call to the store would skip it.\n"
-            "- Replace the typed name with real sign-in, so approver identity cannot be typed freely.\n"
-            "- Add a **review-task queue with resolution actions**. Today REVIEW cases are listed, but resolving one is a manual step outside the app.\n"
-            "- Use a persistent LangGraph checkpointer (SQLite or Postgres) instead of in-memory, so a paused approval survives a restart.\n"
-            "- Add notifications and an SLA: reminder if a lead is unapproved for N days, escalate to the manager, expire stale leads.\n"
-            "- Show an approval audit report to the aftersales manager.")
+            "**Already enforced in code**\n"
+            "- **BR03 lives inside `store.approve`**, not in a screen. The dashboard, the MCP tool server, the "
+            "LangGraph workflow and the voice agent all reach the same gate, in the same transaction as the write.\n"
+            "- **Identity is never an argument.** The tool server takes it from the process it was launched as; the "
+            "workflow takes it from a principal fixed when the graph is built, not from the resume payload.\n"
+            "- **Approvals and outcomes are append-only.** Changing your mind adds a row; nothing is overwritten.\n"
+            "- **The checkpointer is injectable**, so a deployment can keep a paused approval across a restart.\n\n"
+            "**Still missing for production**\n"
+            "- Real sign-in. Behind Streamlit authentication the identity is real; with none configured the app runs "
+            "as an openly-marked demo identity, and `storage.require_authenticated` is what refuses writes from it.\n"
+            "- A **review-task queue with resolution actions**: REVIEW cases are listed, but resolving one is still "
+            "a manual step outside the app.\n"
+            "- Notifications and an SLA: remind if a lead is unapproved for N days, escalate, expire stale leads.\n"
+            "- An approval audit report for the aftersales manager.")
 
     st.subheader("Live queues")
     q1, q2 = st.tabs(["Leads awaiting approval", "Review tasks (human must resolve)"])

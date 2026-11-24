@@ -44,3 +44,7 @@ llm:
 
 storage:
   sqlite_path: outputs/lead_engine.db
+  # true = refuse approvals and outcomes from an unauthenticated caller. Leave false for the demo,
+  # which runs as an openly-marked demo identity; set it true wherever real customers are involved,
+  # so the app cannot quietly accept a typed-in name as an approver.
+  require_authenticated: false

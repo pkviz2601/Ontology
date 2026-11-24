@@ -26,6 +26,20 @@ def snake(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def as_dates(df: pd.DataFrame, *cols: str) -> pd.DataFrame:
+    """Make sure the named columns really hold timestamps.
+
+    read_excel infers dates from the cell format, so the shipped workbook arrives typed. A CSV,
+    an API payload or a sheet whose column was retyped as text does not, and every `.dt` and
+    every date comparison downstream would then raise. Unparseable values become NaT, which the
+    data-quality log and the rules already treat as missing.
+    """
+    for c in cols:
+        if c in df.columns and not pd.api.types.is_datetime64_any_dtype(df[c]):
+            df[c] = pd.to_datetime(df[c], errors="coerce")
+    return df
+
+
 def canon_subsystem(value) -> str | None:
     if pd.isna(value):
         return None
@@ -82,40 +96,43 @@ def load_dataset(cfg: Config, raw: dict[str, pd.DataFrame] | None = None) -> Dat
     consent["restriction"] = (consent["contact_restriction"].astype(str).str.strip().str.upper()
                               .str.replace(r"[\s\-]+", "_", regex=True))
 
-    assets = snake(raw["Assets"]).rename(columns={"assigned_dealer_id": "dealer_id"})
+    assets = as_dates(snake(raw["Assets"]).rename(columns={"assigned_dealer_id": "dealer_id"}),
+                      "install_date", "last_service_date", "next_service_due_date")
     assets["age_years"] = ((as_of - assets["install_date"]).dt.days / 365.25).round(2)
 
-    cov = snake(raw["Coverage Contracts"])
+    cov = as_dates(snake(raw["Coverage Contracts"]), "base_warranty_end", "contract_start", "contract_end")
     warranty = cov[["asset_id", "base_warranty_end"]].copy()
     warranty["warranty_active"] = warranty["base_warranty_end"] >= as_of
     contracts = cov[cov["contract_id"].notna()].drop(columns=["base_warranty_end"]).copy()
     contracts["status_calc"] = (contracts["contract_end"] >= as_of).map({True: "Active", False: "Expired"})
 
-    tel = snake(raw["Telematics Events"]).rename(columns={"event_timestamp": "event_date"})
+    tel = as_dates(snake(raw["Telematics Events"]).rename(columns={"event_timestamp": "event_date"}),
+                   "event_date")
     meter = tel[tel["event_code"] == "HOURS"][["event_id", "asset_id", "event_date", "measured_value"]]
     meter = meter.rename(columns={"event_date": "reading_date", "measured_value": "hours"})
     tel = tel[tel["event_code"] != "HOURS"].copy()
     tel["severity_rank"] = tel["severity"].map(SEVERITY_RANK)
     tel["subsystem"] = tel["subsystem"].map(canon_subsystem)
 
-    ro = snake(raw["Repair Orders"])
+    ro = as_dates(snake(raw["Repair Orders"]), "open_date", "close_date")
     ro["subsystem"] = ro["subsystem"].map(canon_subsystem)
     ro["work_state"] = ro["status"].map({"Completed": "DONE", "In Progress": "OPEN", "Closed": "CLOSED"})
     ro.loc[(ro["status"] == "Closed") & ro["decline_reason"].notna(), "work_state"] = "DECLINED"
     ro["decline_code"] = ro["decline_reason"].map(REASON_MAP)
     ro["is_baseline"] = ro["repair_order_id"].map(is_baseline)
 
-    insp = snake(raw["Inspections"])
+    insp = as_dates(snake(raw["Inspections"]), "inspection_date")
     insp["subsystem"] = insp["subsystem"].map(canon_subsystem)
     insp["is_baseline"] = insp["inspection_id"].map(is_baseline)
     insp["actionable"] = ~insp["technician_recommendation"].isin(NON_ACTIONABLE)
 
-    quotes = snake(raw["Quotations"]).rename(columns={"decline_loss_reason": "loss_reason"})
+    quotes = as_dates(snake(raw["Quotations"]).rename(columns={"decline_loss_reason": "loss_reason"}),
+                      "created_date", "valid_until", "last_follow_up_date")
     quotes["loss_code"] = quotes["loss_reason"].map(REASON_MAP)
     quotes["days_since_followup"] = (as_of - quotes["last_follow_up_date"]).dt.days
     quotes["is_valid"] = quotes["valid_until"] >= as_of
 
-    eng = snake(raw["Engagement History"])
+    eng = as_dates(snake(raw["Engagement History"]), "engagement_date")
 
     # machine hours: best of master and latest meter reading
     last_meter = meter.sort_values("reading_date").groupby("asset_id")["hours"].last()

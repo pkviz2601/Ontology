@@ -23,7 +23,13 @@ STATUS = {"green": "🟢", "amber": "🟡", "red": "🔴"}
 
 
 def _token(r) -> str:
-    return f"{id(r)}-{hash(json.dumps(r.cfg.raw, sort_keys=True, default=str))}"
+    """Cache key for the heavy evaluation views.
+
+    Built from the inputs, not from id(r): a Python id is reused after an object is freed, so two
+    different runs could collide, and an in-place change (the fast lane) left it identical. The
+    data fingerprint plus the resolved config covers every input the engine actually reads.
+    """
+    return f"{r.cfg.data_signature()}-{json.dumps(r.cfg.raw, sort_keys=True, default=str)}-{sorted(r.injected)}"
 
 
 @st.cache_data(show_spinner="Comparing engine outcomes with the benchmark...")

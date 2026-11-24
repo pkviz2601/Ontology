@@ -27,15 +27,21 @@ DATES = {"Telematics Events": "Event Timestamp", "Repair Orders": "Open Date", "
          "Quotations": "Created Date", "Engagement History": "Engagement Date", "Assets": "Install Date"}
 
 
-@st.cache_data(show_spinner=False)
-def _raw(path: str) -> dict[str, pd.DataFrame]:
+@st.cache_data(show_spinner=False, max_entries=4)
+def _raw(path: str, stamp: str) -> dict[str, pd.DataFrame]:
+    """The sheets exactly as they arrive, for the catalogue below.
+
+    `stamp` is the workbook fingerprint and is not used in the body: it is in the signature so
+    that editing the workbook invalidates this cache too. Keying on the path alone meant this
+    page kept showing the pre-edit sheets after the engine had already moved on.
+    """
     return pd.read_excel(path, sheet_name=None)
 
 
 def render(ctx: dict) -> None:
     r = ctx["r"]
     ds, cfg = r.ds, r.cfg
-    raw = _raw(str(cfg.data_file))
+    raw = _raw(str(cfg.data_file), cfg.data_signature())
     st.subheader("The data behind the engine")
     st.markdown("Everything starts from **one Excel workbook with 12 sheets**. The engine reads it, cleans it, and connects the sheets "
                 "around each machine. Nothing is typed in by hand and the original sheets are never edited.")

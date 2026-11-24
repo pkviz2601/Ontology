@@ -23,8 +23,9 @@ def render(ctx: dict) -> None:
     c1.metric("Machines evaluated", len(machines))
     c2.metric("Leads", len(leads))
     c3.metric("Urgent", int(leads["urgent"].sum()) if len(leads) else 0,
-              help="A lead is URGENT when its machine has a Critical alert that is still Active. Urgent leads are pinned to the top of the queue. "
-                   "It is a count, not a button. To see one, use the sidebar: Fast lane demo, inject a Critical alert.")
+              help="Urgent means the lead cannot wait: a Critical active alert, an inspection saying act before further "
+                   "use, service overdue by hours, or a contract about to expire. Urgent leads are pinned to the top of "
+                   "the queue. It is a count, not a button. To create one, use the Live Demo page.")
     c4.metric("Data-quality findings", len(r.ds.dq_log))
 
     tab_q, tab_d, tab_c, tab_m, tab_o, tab_dq = st.tabs(
@@ -45,13 +46,17 @@ def render(ctx: dict) -> None:
                         "band", "urgent", "dealer", "approval"]], hide_index=True,
                      column_config={"why": st.column_config.TextColumn("Why it is a lead", width="large"),
                                     "outcome": st.column_config.TextColumn("Outcome", width="small")})
-        with st.expander("How URGENT works, and why none are urgent right now"):
-            st.markdown("**Rule (BR08, in `lead_engine/rules.py`):** a lead is URGENT when its machine and subsystem have a "
-                        "**Critical alert that is still Active**. Nothing else makes a lead urgent.\n\n"
-                        "**What it does:** urgent leads sit at the top of this queue, above higher-scoring leads. "
-                        "They also get a red URGENT badge on Lead detail.\n\n"
-                        "**It is separate from the score.** The score has its own 15 'urgency' points for time-sensitive leads "
-                        "(overdue maintenance, contract renewal, an inspection saying act before use). Those points never set the URGENT flag.")
+        with st.expander("How URGENT works"):
+            st.markdown("**A lead is URGENT when it cannot wait.** Four things make it urgent, decided in one place, "
+                        "`score_cluster` in `lead_engine/scoring.py`:\n\n"
+                        "- a **Critical alert that is still Active** on this machine and subsystem (BR08);\n"
+                        "- an inspection that says act **before** further use, or **immediately**;\n"
+                        "- scheduled service **overdue by hours**, not merely by date (BR09);\n"
+                        "- a service contract inside its **renewal window** (BR12).\n\n"
+                        "**What it does:** urgent leads sit at the top of this queue, above higher-scoring leads, and get "
+                        "a red URGENT badge on Lead detail.\n\n"
+                        "**The badge and the score agree.** The same verdict awards the 15 urgency points in the score "
+                        "breakdown and sets the flag, so a lead can never show urgency points while the badge says it can wait.")
             tel = r.ds.telematics
             crit = tel[(tel["severity_rank"] >= 4) & (tel["event_status"].astype(str).str.lower() == "active")]
             if crit.empty:
@@ -69,7 +74,8 @@ def render(ctx: dict) -> None:
                 st.dataframe(pd.DataFrame(rows), hide_index=True, column_config={"Why": st.column_config.TextColumn(width="large")})
                 st.caption("A Critical alert only makes a lead urgent if the machine passes the gates first (ownership, consent, warranty, "
                            "open repair). If it does not, the machine goes to review or is held back and no urgent lead exists.")
-            st.caption("To see an urgent lead: sidebar, Fast lane demo, inject a Critical alert on a machine that is a lead.")
+            st.caption("To see an urgent lead: open the **Live Demo** page and inject a Critical alert on a machine that "
+                       "is already a lead, or apply the warranty scenario.")
         st.caption(f"**Outcome {LABEL['LEAD'][0]}:** {MEANING['LEAD']}. The other 8 outcomes (machines that did not become leads) "
                    "are explained in the **All machines** tab.")
 
