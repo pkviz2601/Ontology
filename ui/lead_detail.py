@@ -6,7 +6,7 @@ import time
 import pandas as pd
 import streamlit as st
 
-from lead_engine.ai import draft_customer_message, judge_explanation, rewrite_explanation
+from lead_engine.ai import check_draft, critique_draft, draft_customer_message, judge_explanation, rewrite_explanation
 from lead_engine.signals import build_signals
 
 from . import agent_trace
@@ -119,6 +119,35 @@ def _show_judge(jg: dict) -> None:
         st.markdown(f"{ok(not claims)} " + ("No unsupported claims" if not claims else "Unsupported claims: " + "; ".join(map(str, claims))))
     with st.expander("Raw judge output"):
         st.json({"deterministic_checks": det, "gpt4o_review": ai})
+
+
+def _draft_critic(ctx: dict, d, lc, opp: str) -> None:
+    """Second opinion on the draft currently in the edit box, before anyone approves it.
+
+    It reads the text as edited, not the text the writer produced, because the edited version is
+    what a person would actually send.
+    """
+    text = st.session_state.get(f"dt-{opp}", "")
+    det = check_draft(text, d, lc)
+    if det["problems"]:
+        st.error("Blocked by the draft guard: " + "; ".join(det["problems"]), icon=":material/block:")
+    if st.button("Check this draft (second opinion)", key=f"crit-{opp}", icon=":material/rate_review:",
+                 help="A separate GPT-4o call that only reviews. It never rewrites, and it cannot send."):
+        with st.spinner("Reviewing the draft against the facts..."):
+            st.session_state[f"cr-{opp}"] = critique_draft(text, d, lc, ctx["llm"])
+    result = st.session_state.get(f"cr-{opp}")
+    if not result:
+        return
+    verdict, ai = result["verdict"], result.get("ai") or {}
+    (st.success if verdict == "send" else st.warning)(
+        ("Ready to send, in the critic's view." if verdict == "send" else "The critic would revise this first.")
+        + f" · {result['note']}", icon=":material/check:" if verdict == "send" else ":material/edit_note:")
+    problems = list(result["deterministic"]["problems"]) + [str(p) for p in (ai.get("problems") or [])]
+    if problems:
+        st.markdown("\n".join(f"- {p}" for p in problems))
+    if ai.get("comment"):
+        st.caption(str(ai["comment"]))
+    st.caption("The critic advises. The checks above it block. Neither can send anything.")
 
 
 def render(ctx: dict, leads: pd.DataFrame) -> None:
@@ -287,6 +316,7 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
                 dr = st.session_state[f"dr-{opp}"]
                 st.caption(f"Channel: {dr.get('channel', '-')} · {dr['note']} · draft only, never sent")
                 st.text_area("Draft (edit before use)", dr["text"], height=220, key=f"dt-{opp}")
+                _draft_critic(ctx, d, lc, opp)
         with a2:
             bj, hj = st.columns([8, 1])
             with hj:
@@ -300,10 +330,18 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
     # ------------------------------------------------------------ decision
     with st.container(border=True):
         st.markdown("#### Your decision")
+        draft_text = st.session_state.get(f"dt-{opp}")
         if appr:
             who = f"{appr['approver']} ({appr['approver_role']}) on {appr['decided_at'][:16].replace('T', ' ')}"
             (st.success if status == "APPROVED" else st.info)(
                 f"{status.title()} by {who}." + (f" Reason: {appr['reason']}" if appr["reason"] else ""))
+            if appr.get("payload_sha"):
+                covers = store.approval_covers(opp, draft_text or "")
+                if covers:
+                    st.caption(":material/verified: The approval covers exactly the wording in the draft box above.")
+                else:
+                    st.warning("The draft above is **not** the wording that was approved. Approve again before "
+                               "sending it.", icon=":material/edit_note:")
         else:
             st.caption("No customer is contacted until this lead is approved. Rejecting needs a reason, which feeds scoring review.")
         needs_am = "Account manager" in d.approvals_required
@@ -314,7 +352,9 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
                 st.error("Only the account manager can approve this lead.")
             else:
                 try:  # the store re-checks BR03 and that the lead is still open
-                    store.approve(opp, user, role, "APPROVED", reason, d.offer_id)
+                    # The approval is bound to the exact wording on screen, so it stays checkable
+                    # afterwards whether what was sent is what was reviewed.
+                    store.approve(opp, user, role, "APPROVED", reason, d.offer_id, payload=draft_text)
                     st.rerun()
                 except ValueError as exc:
                     st.error(str(exc))

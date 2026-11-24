@@ -4,8 +4,8 @@ from ui import agents_content as ac
 
 def test_counts_match_the_roster_and_the_code():
     c = ac.counts()
-    assert c["components"] == len(ac.AGENTS) == 14
-    assert c["llm_powered"] == 4 and c["llm_agents"] == 1 and c["llm_skills"] == 3
+    assert c["components"] == len(ac.AGENTS) == 15
+    assert c["llm_powered"] == 5 and c["llm_agents"] == 1 and c["llm_skills"] == 4
     assert c["mcp_tools"] == 6 and c["copilot_tools"] == 5 and c["workflow_nodes"] == 5
 
 
@@ -32,5 +32,5 @@ def test_llm_agents_are_exactly_those_that_call_the_model():
     from pathlib import Path
     ai_src = (ac.ROOT / "lead_engine" / "ai.py").read_text(encoding="utf-8") + (ac.ROOT / "lead_engine" / "copilot.py").read_text(encoding="utf-8")
     features = set(re.findall(r'feature="(\w+)"', ai_src))
-    assert features == {"rewrite", "draft", "judge", "copilot"}
+    assert features == {"rewrite", "draft", "judge", "critic", "copilot"}
     assert set(ac.FEATURE_AGENT) >= features

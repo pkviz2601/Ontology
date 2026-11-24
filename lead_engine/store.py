@@ -17,6 +17,7 @@ another thread's half-finished work.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sqlite3
@@ -33,9 +34,9 @@ DISPOSITIONS = ("WON", "LOST", "DEFERRED")
 # Append-only tables carry a surrogate key; opportunity_id is indexed but NOT unique.
 APPROVALS_DDL = """CREATE TABLE IF NOT EXISTS approvals (
   id INTEGER PRIMARY KEY AUTOINCREMENT, opportunity_id TEXT NOT NULL, approver TEXT, approver_role TEXT,
-  decision TEXT, offer_id TEXT, reason TEXT, channel TEXT, decided_at TEXT)"""
+  decision TEXT, offer_id TEXT, reason TEXT, channel TEXT, decided_at TEXT, payload_sha TEXT)"""
 APPROVALS_COLS = ("opportunity_id", "approver", "approver_role", "decision",
-                  "offer_id", "reason", "channel", "decided_at")
+                  "offer_id", "reason", "channel", "decided_at", "payload_sha")
 
 OUTCOMES_DDL = """CREATE TABLE IF NOT EXISTS outcomes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, opportunity_id TEXT NOT NULL, disposition TEXT, reason TEXT,
@@ -68,6 +69,18 @@ def _now() -> str:
 def _norm_token(value: str | None) -> str:
     """Normalise a caller-supplied enum token (decision, disposition) before any gate reads it."""
     return str(value or "").strip().upper()
+
+
+def payload_sha(text: str | None) -> str:
+    """Fingerprint of the exact wording a person approved.
+
+    An approval that says only "APPROVED" authorises an action, not a message. If the draft is
+    then edited - by a person or by another model run - nobody can tell afterwards whether what
+    was sent is what was reviewed. Storing the hash of the reviewed text makes that checkable.
+    Whitespace is normalised so a reflowed paragraph is still the same message.
+    """
+    normalised = " ".join(str(text or "").split())
+    return hashlib.sha256(normalised.encode("utf-8")).hexdigest() if normalised else ""
 
 
 def _check_money(value: float) -> float:
@@ -138,6 +151,23 @@ class Store:
                     f"INSERT INTO {name} ({joined}) SELECT {joined} FROM {name}_legacy ORDER BY rowid")
             con.execute(f"DROP TABLE {name}_legacy")  # noqa: S608
             con.execute("COMMIT")
+        self._add_missing_columns()
+
+    def _add_missing_columns(self) -> None:
+        """Add columns introduced after a database was first created.
+
+        An append-only table must never be rebuilt to gain a column: the rebuild would renumber
+        the surrogate keys that order the trail. ALTER TABLE ADD COLUMN leaves existing rows
+        alone, with NULL where the new fact was not recorded - which is the honest value.
+        """
+        con = self.con
+        for name, (_, cols) in APPEND_ONLY.items():
+            existing = {r["name"] for r in con.execute(f"PRAGMA table_info({name})")}  # noqa: S608
+            if not existing:
+                continue
+            for col in cols:
+                if col not in existing:
+                    con.execute(f"ALTER TABLE {name} ADD COLUMN {col} TEXT")  # noqa: S608
 
     # ------------------------------------------------------------------ guards
     def _require_auth(self, authenticated: bool) -> None:
@@ -191,11 +221,14 @@ class Store:
 
     def approve(self, opportunity_id: str, approver: str, approver_role: str, decision: str,
                 reason: str = "", offer_id: str = "", channel: str = "dashboard",
-                authenticated: bool = True) -> dict:
+                authenticated: bool = True, payload: str | None = None) -> dict:
         """Record an approval or rejection. Enforces BR03 for every caller.
 
         The decision token is normalised BEFORE any gate reads it, so a differently-cased spelling
         cannot take a different path through the checks.
+
+        `payload` is the exact message the approver read, if there was one. Its hash is stored, so
+        "this was approved" can later be checked against "this was sent".
         """
         decision = _norm_token(decision)
         if decision not in DECISIONS:
@@ -214,10 +247,11 @@ class Store:
             if decision == "APPROVED" and any(normalise_role(r) == ACCOUNT_MANAGER for r in required) \
                     and normalise_role(approver_role) != ACCOUNT_MANAGER:
                 raise ValueError("Account Manager Only customer: account-manager approval required (BR03)")
+            sha = payload_sha(payload)
             con.execute(
-                f"INSERT INTO approvals ({', '.join(APPROVALS_COLS)}) VALUES (?,?,?,?,?,?,?,?)",
-                (opportunity_id, approver, approver_role, decision, offer_id, reason, channel, _now()))
-            return {"opportunity_id": opportunity_id, "decision": decision}
+                f"INSERT INTO approvals ({', '.join(APPROVALS_COLS)}) VALUES (?,?,?,?,?,?,?,?,?)",
+                (opportunity_id, approver, approver_role, decision, offer_id, reason, channel, _now(), sha))
+            return {"opportunity_id": opportunity_id, "decision": decision, "payload_sha": sha}
 
         return self._write(body)
 
@@ -261,6 +295,17 @@ class Store:
             "SELECT ts, payload FROM llm_eval WHERE kind=? ORDER BY ts DESC, rowid DESC LIMIT ?",
             (kind, limit)).fetchall()
         return [{"ts": r["ts"], **json.loads(r["payload"])} for r in rows]
+
+    def approval_covers(self, opportunity_id: str, text: str) -> bool | None:
+        """Does the approval in force cover exactly this wording?
+
+        True / False when a payload was recorded; None when the approval was given without one,
+        which is not the same as a mismatch and must not be reported as one.
+        """
+        row = self.current_approval(opportunity_id)
+        if not row or not row.get("payload_sha"):
+            return None
+        return row["payload_sha"] == payload_sha(text)
 
     def current_approval(self, opportunity_id: str) -> dict | None:
         """The approval in force right now: the most recent row for this opportunity."""

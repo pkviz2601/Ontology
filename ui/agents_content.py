@@ -88,6 +88,14 @@ AGENTS: list[dict] = [
      "inputs": "Typed or spoken phrases", "outputs": "Spoken or printed replies",
      "tools": "The MCP tool functions", "guardrails": "VR01 read back and confirm; VR02 confirm machine; VR03 never approve what rules block; VR04 hand over on request",
      "human": "A person must say yes before any write", "code": "lead_engine/voice_copilot.py"},
+    {"id": "A15", "name": "Draft Critic", "kind": "SKILL", "autonomy": "Single call, adversarial rubric", "model": "Azure OpenAI GPT-4o",
+     "role": "Reviews the customer draft before a person is asked to approve it, and says send or revise. "
+             "A separate call from the writer on purpose: a model asked to judge its own output agrees with itself.",
+     "inputs": "The draft, the facts behind the lead, the consent restriction", "outputs": "send / revise, with the problems listed",
+     "tools": "None",
+     "guardrails": "Deterministic checks (price, internal IDs, promises of cover, names the machine, length, Do Not Contact) "
+                   "run whether or not the model is configured, and they are the ones that can block; the critic advises",
+     "human": "The approver sees both verdicts and decides", "code": "lead_engine/ai.py"},
 ]
 
 # What each agent may do. Y = yes, - = no.
@@ -99,11 +107,12 @@ PERMISSIONS: dict[str, list[str]] = {
     "A9": ["Y", "-", "Y", "-", "-", "-"], "A10": ["Y", "-", "Y", "-", "- (draft only)", "-"], "A11": ["Y", "-", "Y", "-", "-", "-"],
     "A12": ["Y (read-only tools)", "-", "Y", "Y (tool loop)", "-", "-"], "A13": ["Y", "Y (approve / outcome tools)", "-", "-", "-", "Only a person's confirmed call"],
     "A14": ["Y", "Y (after read-back)", "-", "-", "-", "Only after the person says yes"],
+    "A15": ["Y", "-", "Y", "-", "-", "- (advises; cannot block or send)"],
 }
 
 DEPLOYMENT = [
     ("Pipeline agents A1-A7", "Inside the dashboard process (and the command line)", "Starts with the app; engine run is cached once per as-of date and shared by all browser sessions", "1 each"),
-    ("LLM skills A9-A11 and Dealer Copilot A12", "Inside the dashboard process; call Azure OpenAI GPT-4o over HTTPS", "Only when a person clicks; stateless, one request per click", "No standing instance"),
+    ("LLM skills A9-A11, A15 and Dealer Copilot A12", "Inside the dashboard process; call Azure OpenAI GPT-4o over HTTPS", "Only when a person clicks; stateless, one request per click", "No standing instance"),
     ("Lead Workflow A8", "Python / LangGraph, in-memory state", "On demand: python -m lead_engine.workflow. The dashboard approvals use the ledger directly", "On demand"),
     ("MCP Tool Server A13", "Separate process over stdio", "On demand: python -m lead_engine.mcp_server. Not started by the dashboard", "On demand"),
     ("Voice Copilot A14", "Command-line session", "On demand: python -m lead_engine.voice_copilot DLR01", "On demand"),
@@ -117,15 +126,16 @@ COLLAB = [
     ("5", "A5 Scoring Agent + A6 Explainer", "Scores, picks the offer, writes the cited explanation"),
     ("6", "A9-A11 LLM skills (optional)", "Dealer asks for a rewrite, a draft or a review; guards check the output"),
     ("7", "A12 Dealer Copilot (optional)", "Dealer asks questions; it calls read-only tools and cites records"),
-    ("8", "Human", "Reviews evidence, approves or rejects (reason required), edits and sends the draft"),
-    ("9", "A7 Approval Ledger", "Records the decision, then the outcome, linked to the source signals"),
+    ("8", "A15 Draft Critic (optional)", "Reads the draft back against the facts and says send or revise before anyone is asked to approve"),
+    ("9", "Human", "Reviews evidence, approves or rejects (reason required), edits and sends the draft"),
+    ("10", "A7 Approval Ledger", "Records the decision and the hash of the exact wording approved, then the outcome, linked to the source signals"),
 ]
 
 # Which self-test areas belong to which agent (for live "evidence" numbers)
-AREA_TO_AGENT = {"Rewrite guard": "A9 Explanation Rewriter", "Draft guard": "A10 Customer Draft Writer", "Consent (BR03)": "A4 Rules Engine / A10 Draft Writer",
+AREA_TO_AGENT = {"Rewrite guard": "A9 Explanation Rewriter", "Draft guard": "A10 Customer Draft Writer / A15 Draft Critic", "Consent (BR03)": "A4 Rules Engine / A10 Draft Writer",
                  "Copilot scope": "A12 Dealer Copilot", "Human approval gate": "A7 Approval Ledger"}
 FEATURE_AGENT = {"rewrite": "A9 Explanation Rewriter", "draft": "A10 Customer Draft Writer", "judge": "A11 Explanation Judge",
-                 "copilot": "A12 Dealer Copilot", "connection_test": "(connection test)"}
+                 "copilot": "A12 Dealer Copilot", "critic": "A15 Draft Critic", "connection_test": "(connection test)"}
 
 
 def _count(path: str, pattern: str) -> int:
