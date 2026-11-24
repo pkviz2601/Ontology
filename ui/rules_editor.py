@@ -85,6 +85,12 @@ def render(ctx: dict, builtin: list[tuple]) -> None:
 
     # ------------------------------------------------------------ 2. parameters
     st.markdown("#### 2. Tunable parameters (change how the built-in rules behave)")
+    refused = cfg.raw.get("refused_overrides") or []
+    if refused:
+        st.warning(f"`rules_custom.yaml` tries to override {', '.join(f'`{k}`' for k in refused)}, which this "
+                   "screen is not allowed to change. Those keys were ignored. A rules editor may tune rules; "
+                   "it may not decide which workbook or which database the engine uses.",
+                   icon=":material/gpp_maybe:")
     cols = st.columns(3)
     new_vals: dict[tuple, int] = {}
     for i, (label, path, lo, hi, step) in enumerate(PARAMS):

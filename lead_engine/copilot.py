@@ -41,11 +41,22 @@ class CopilotTools:
     def __init__(self, run: EngineRun, dealer_id: str | None = None):
         self.run, self.dealer_id = run, dealer_id
 
+    MAX_ROWS = 50
+
     def _in_scope(self, asset_id: str) -> bool:
         res = self.run.results.get(asset_id)
-        return bool(res) and (not self.dealer_id or res.decisions[0].dealer_id == self.dealer_id)
+        if not res or not res.decisions:
+            return False
+        return not self.dealer_id or res.decisions[0].dealer_id == self.dealer_id
 
     def list_leads(self, limit: int = 10) -> Any:
+        # The model chooses this number. A negative one would turn leads[:limit] into "everything
+        # except the last few", and a huge one would push the whole portfolio into the context.
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            limit = 10
+        limit = max(1, min(limit, self.MAX_ROWS))
         leads = [d for d in self.run.leads if not self.dealer_id or d.dealer_id == self.dealer_id]
         return [{"asset_id": d.asset_id, "customer": d.customer_name, "subsystem": d.subsystem, "offer": d.offer_id,
                  "score": d.score, "band": d.band, "urgent": d.urgent, "dealer": d.dealer_name} for d in leads[:limit]]
@@ -98,8 +109,8 @@ class CopilotTools:
             return {"error": f"unknown tool {name}"}
         try:
             return fn(**args)
-        except TypeError as exc:
-            return {"error": f"bad arguments: {exc}"}
+        except (TypeError, KeyError, ValueError) as exc:
+            return {"error": f"bad arguments: {type(exc).__name__}: {exc}"}
 
 
 def ask(question: str, history: list[dict], run: EngineRun, llm: LLM, dealer_id: str | None = None) -> dict:
@@ -124,7 +135,17 @@ def ask(question: str, history: list[dict], run: EngineRun, llm: LLM, dealer_id:
                                          "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
                                         for tc in msg.tool_calls]})
         for tc in msg.tool_calls:
-            args = json.loads(tc.function.arguments or "{}")
+            # Tool arguments are generated text. Malformed JSON is a bad call, not a crash.
+            try:
+                args = json.loads(tc.function.arguments or "{}")
+            except (TypeError, ValueError):
+                args = None
+            if not isinstance(args, dict):
+                messages.append({"role": "tool", "tool_call_id": tc.id,
+                                 "content": '{"error": "arguments must be a JSON object"}'})
+                trace.append({"tool": tc.function.name, "args": {}, "round": rnd, "ms": 0, "chars": 0,
+                              "ok": False, "preview": "bad arguments"})
+                continue
             t1 = time.perf_counter()
             result = tools.call(tc.function.name, args)
             raw = json.dumps(result, default=str)

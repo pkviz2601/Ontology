@@ -97,6 +97,24 @@ def rules_file() -> Path | None:
     return PROJECT_ROOT / "rules_custom.yaml"
 
 
+# Top-level keys the dashboard's rules editor is allowed to override. Everything it offers is a
+# tuning number; nothing it offers decides where data comes from or where it is written.
+TUNABLE = ("windows", "scoring", "contract_eligibility", "wear_subsystems", "currency_symbol")
+
+
+def tunable_only(parameters: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Split saved parameters into what may be applied and what must be refused.
+
+    rules_custom.yaml is written by a screen, which means it is written by whoever can reach that
+    screen - and it is then deep-merged into the whole configuration. Without this, a line saying
+    `data_file: ...` or `storage: {sqlite_path: ...}` in that file would silently repoint the
+    engine at another workbook or another database. A rules editor may tune rules, not relocate
+    the system.
+    """
+    allowed = {k: v for k, v in parameters.items() if k in TUNABLE}
+    return allowed, sorted(set(parameters) - set(allowed))
+
+
 def _deep_merge(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
     for k, v in extra.items():
         if isinstance(v, dict) and isinstance(base.get(k), dict):
@@ -129,8 +147,10 @@ def load_config(path: str | Path | None = None, **overrides: Any) -> Config:
         raw = yaml.safe_load(fh)
     if not explicit:  # dashboard edits: parameters override config.yaml; custom rules are appended
         saved = load_rules_file()
-        _deep_merge(raw, saved.get("parameters", {}))
+        allowed, refused = tunable_only(saved.get("parameters", {}) or {})
+        _deep_merge(raw, allowed)
         raw["custom_rules"] = [r for r in saved.get("custom_rules", []) if r.get("enabled", True)]
         raw["rule_notes"] = saved.get("rule_notes", {})
+        raw["refused_overrides"] = refused  # surfaced on the rules editor rather than ignored silently
     raw.update({k: v for k, v in overrides.items() if v is not None})
     return Config(raw)

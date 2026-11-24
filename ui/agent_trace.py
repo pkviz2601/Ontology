@@ -5,6 +5,8 @@ Copilot trace: the actual tool calls GPT-4o made for one answer, with timing.
 """
 from __future__ import annotations
 
+import html
+
 import streamlit as st
 
 KIND_ICON = {"DET": "⚙️", "FLOW": "🔀", "SKILL": "✍️", "AGENT": "🤖", "TOOLS": "🧰", "HUMAN": "🧑"}
@@ -15,12 +17,14 @@ TOOL_AGENT = {"list_leads": "Lead Ranker", "get_lead": "Lead Explainer", "machin
 
 
 def _row(step: dict) -> str:
+    # This row is rendered with unsafe_allow_html, and `meta` and `action` carry workbook text and
+    # model output. Escaping them keeps a technician's note from becoming markup on the page.
     status = step.get("status", "done")
     mark = {"done": "✅", "pending": "⏳", "skipped": "➖", "warn": "🟠", "fail": "❌"}.get(status, "✅")
-    meta = f" · {step['meta']}" if step.get("meta") else ""
-    return (f"{mark} {KIND_ICON.get(step['kind'], '•')} **{step['agent']}** "
+    meta = f" · {html.escape(str(step['meta']))}" if step.get("meta") else ""
+    return (f"{mark} {KIND_ICON.get(step['kind'], '•')} **{html.escape(str(step['agent']))}** "
             f"<span style='opacity:.65'>({KIND_LABEL.get(step['kind'], '')}{meta})</span>  \n"
-            f"&nbsp;&nbsp;&nbsp;&nbsp;↳ {step['action']}")
+            f"&nbsp;&nbsp;&nbsp;&nbsp;↳ {html.escape(str(step['action']))}")
 
 
 def show(steps: list[dict], title: str = "Agent trace", expanded: bool = True, caption: str | None = None) -> None:
