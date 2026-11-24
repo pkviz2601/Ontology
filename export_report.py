@@ -22,7 +22,7 @@ def main() -> None:
     cfg = load_config()
     r = run(cfg)
     store = Store(cfg.sqlite_path)
-    store.save_decisions(r.decisions, str(cfg.as_of.date()))
+    store.save_decisions(r.decisions, str(cfg.as_of.date()), full_run=True)
     html = build_report(r, store, LLM(cfg))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")

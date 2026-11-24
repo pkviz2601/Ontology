@@ -15,6 +15,7 @@ from langgraph.types import Command, interrupt
 from .config import Config
 from .engine import evaluate_machine
 from .ontology import Ontology
+from .principal import Principal
 from .signals import build_signals, correlate
 from .store import Store
 
@@ -26,9 +27,25 @@ class LeadState(TypedDict, total=False):
     decisions: list[dict[str, Any]]
     approvals: list[dict[str, Any]]
     status: str
+    errors: list[str]
 
 
-def build_graph(ont: Ontology, cfg: Config, store: Store | None = None):
+def build_graph(ont: Ontology, cfg: Config, store: Store | None = None,
+                principal: Principal | None = None, checkpointer=None):
+    """Compile the one-machine workflow.
+
+    `principal` is who the graph is acting for. It is fixed when the graph is built, never read
+    from the resume payload: the payload travels through a checkpointer and is chosen by whoever
+    resumes the thread, so letting it name the approver and their role would make BR03 a matter
+    of what the caller typed. The payload decides only WHAT (which opportunity, approve or
+    reject, why); the principal decides WHO.
+
+    `checkpointer` defaults to an in-memory saver, which loses every paused thread when the
+    process exits. Pass a durable one (for example langgraph's SqliteSaver) in a deployment
+    where an interrupted approval has to survive a restart.
+    """
+    who = principal or Principal.demo(channel="workflow")
+
     def load_context(state: LeadState) -> LeadState:
         ctx = ont.machine_context(state["asset_id"])
         return {"context_summary": {"model": ctx.asset["model"], "customer": ctx.customer["customer_name"],
@@ -56,11 +73,19 @@ def build_graph(ont: Ontology, cfg: Config, store: Store | None = None):
         return {"approvals": answers}
 
     def record(state: LeadState) -> LeadState:
+        errors: list[str] = []
         for a in state.get("approvals", []):
-            if store:
-                store.approve(a["opportunity_id"], a.get("approver", "demo"), a.get("role", "Service Sales"),
-                              a["decision"], a.get("reason", ""), a.get("offer_id", ""), a.get("channel", "dashboard"))
-        return {"status": "APPROVALS_RECORDED"}
+            if not store:
+                continue
+            try:
+                store.approve(a["opportunity_id"], who.user_id, who.role, a["decision"],
+                              a.get("reason", ""), a.get("offer_id", ""), who.channel,
+                              authenticated=who.authenticated)
+            except (ValueError, KeyError) as exc:
+                # A refused approval must stop the graph quietly, not take the process down.
+                errors.append(f"{a.get('opportunity_id', '?')}: {exc}")
+        return {"status": "APPROVALS_REFUSED" if errors else "APPROVALS_RECORDED",
+                "errors": errors}
 
     g = StateGraph(LeadState)
     g.add_node("load_context", load_context)
@@ -74,7 +99,7 @@ def build_graph(ont: Ontology, cfg: Config, store: Store | None = None):
     g.add_conditional_edges("decide", route, ["human_approval", END])
     g.add_edge("human_approval", "record")
     g.add_edge("record", END)
-    return g.compile(checkpointer=InMemorySaver())
+    return g.compile(checkpointer=checkpointer or InMemorySaver())
 
 
 def demo(asset_id: str = "AST001") -> None:
@@ -84,7 +109,7 @@ def demo(asset_id: str = "AST001") -> None:
     cfg = load_config()
     ont = Ontology(load_dataset(cfg))
     store = Store(cfg.sqlite_path)
-    graph = build_graph(ont, cfg, store)
+    graph = build_graph(ont, cfg, store, Principal.demo("Ravi", "Service Sales Lead", channel="workflow"))
     thread = {"configurable": {"thread_id": f"lead-{asset_id}"}}
     out = graph.invoke({"asset_id": asset_id}, thread)
     pending = out.get("__interrupt__")
@@ -95,8 +120,8 @@ def demo(asset_id: str = "AST001") -> None:
     print(f"{asset_id}: paused for human approval")
     for lead in payload["leads"]:
         print(f"\n{lead['explanation']}\n")
-    answers = [{"opportunity_id": l["opportunity_id"], "decision": "APPROVED", "approver": "Ravi",
-                "role": "Service Sales Lead"} for l in payload["leads"]]
+    # Only the decision travels in the payload; who is approving came from the principal above.
+    answers = [{"opportunity_id": l["opportunity_id"], "decision": "APPROVED"} for l in payload["leads"]]
     final = graph.invoke(Command(resume=answers), thread)
     print("Resumed:", final["status"])
 

@@ -162,7 +162,7 @@ def guard_selftest(r: EngineRun) -> list[dict[str, Any]]:
         not write_like, "Copilot scope")
 
     st = Store(":memory:")
-    st.save_decisions(r.decisions, str(cfg.as_of.date()))
+    st.save_decisions(r.decisions, str(cfg.as_of.date()), full_run=True)
     for label, fn in [
         ("Reject without a reason", lambda: st.approve(lead.opportunity_id, "t", "Service Sales Lead", "REJECTED", "")),
         ("Approve something that is not a lead", lambda: st.approve("OPP-NOPE", "t", "Service Sales Lead", "APPROVED")),

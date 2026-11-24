@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from .config import Config
+from .source import sheets as read_sheets
 
 SEVERITY_RANK = {"Info": 0, "Low": 1, "Medium": 2, "High": 3, "Critical": 4}
 SEVERITY_NAME = {v: k for k, v in SEVERITY_RANK.items()}
@@ -59,8 +60,13 @@ class Dataset:
         self.dq_log.append({"severity": severity, "entity": entity, "record_id": record, "issue": issue})
 
 
-def load_dataset(cfg: Config) -> Dataset:
-    raw = pd.read_excel(cfg.data_file, sheet_name=None)
+def load_dataset(cfg: Config, raw: dict[str, pd.DataFrame] | None = None) -> Dataset:
+    """Clean and connect one workbook.
+
+    `raw` lets a caller hand in already-parsed sheets (an upload held in memory, a scenario built
+    in a test) without this module having to know where they came from.
+    """
+    raw = read_sheets(cfg.source) if raw is None else raw
     as_of = cfg.as_of
 
     dealers = snake(raw["Dealers"])

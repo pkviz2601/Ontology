@@ -156,11 +156,38 @@ class Store:
         return row
 
     # ------------------------------------------------------------------ writes
-    def save_decisions(self, decisions: list[Decision], as_of: str) -> None:
+    def save_decisions(self, decisions: list[Decision], as_of: str, full_run: bool = False) -> None:
+        """Write this run's decisions.
+
+        `full_run=True` says `decisions` is the complete picture: every opportunity that exists.
+        Rows left behind by an earlier run - opportunities that disappeared because the workbook
+        or a rule changed - are then removed, so the table cannot accumulate leads that the
+        engine would no longer produce. A partial caller (one machine re-evaluated by the fast
+        lane, one workflow node) must leave the rest of the table alone, so it defaults to False.
+
+        Approvals and outcomes are never touched. They are the audit trail: a decision row can
+        stop existing, but the record that somebody approved it must not.
+        """
         rows = [(d.opportunity_id, d.asset_id, d.subsystem, d.outcome, d.dealer_id, d.offer_id, d.score,
                  d.band, int(d.urgent), as_of, json.dumps(d.to_dict(), default=str)) for d in decisions]
-        self._write(lambda con: con.executemany(
-            "INSERT OR REPLACE INTO decisions VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows))
+        keep = {d.opportunity_id for d in decisions}
+
+        def body(con: sqlite3.Connection) -> None:
+            con.executemany("INSERT OR REPLACE INTO decisions VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+            if full_run:
+                stale = [(r["opportunity_id"],) for r in con.execute("SELECT opportunity_id FROM decisions")
+                         if r["opportunity_id"] not in keep]
+                if stale:
+                    con.executemany("DELETE FROM decisions WHERE opportunity_id=?", stale)
+
+        self._write(body)
+
+    def close(self) -> None:
+        """Close this thread's connection. Windows cannot replace a database file while it is open."""
+        c = getattr(self._local, "con", None)
+        if c is not None:
+            c.close()
+            self._local.con = None
 
     def approve(self, opportunity_id: str, approver: str, approver_role: str, decision: str,
                 reason: str = "", offer_id: str = "", channel: str = "dashboard",

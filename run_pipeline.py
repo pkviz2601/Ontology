@@ -36,7 +36,7 @@ def main() -> None:
     pd.DataFrame(r.ds.dq_log).to_csv(out / "dq_log.csv", index=False)
     (out / "lead_explanations.md").write_text(
         "\n\n---\n\n".join(d.explanation for d in r.leads), encoding="utf-8")
-    Store(cfg.sqlite_path).save_decisions(r.decisions, str(cfg.as_of.date()))
+    Store(cfg.sqlite_path).save_decisions(r.decisions, str(cfg.as_of.date()), full_run=True)
 
     print(f"As-of date: {cfg.as_of.date()}   Ontology: {r.ontology.stats()['nodes']} nodes")
     print(f"Machines: {len(machines)}   Leads: {len(leads)}   Data-quality findings: {len(r.ds.dq_log)}\n")

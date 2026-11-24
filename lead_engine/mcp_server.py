@@ -28,7 +28,7 @@ server = _Server("aftersales-lead-engine")
 _RUN = run(load_config())
 _STORE = Store(_RUN.cfg.sqlite_path, as_of=str(_RUN.cfg.as_of.date()),
                require_authenticated=bool(_RUN.cfg.raw.get("storage", {}).get("require_authenticated", False)))
-_STORE.save_decisions(_RUN.decisions, str(_RUN.cfg.as_of.date()))
+_STORE.save_decisions(_RUN.decisions, str(_RUN.cfg.as_of.date()), full_run=True)
 _BY_ID = {d.opportunity_id: d for d in _RUN.decisions}
 
 # Established once, from the launching environment. Never taken from a tool argument.

@@ -1,19 +1,41 @@
-"""Step 6: transparent 0-100 priority score (five factors) and priority band."""
+"""Step 6: transparent 0-100 priority score (five factors) and priority band.
+
+The score and the `urgent` flag are decided together and returned together, so the badge a user
+sees and the urgency points in the breakdown can never disagree.
+"""
 from __future__ import annotations
+
+import math
 
 from .config import Config
 from .models import Cluster
 
-def score_cluster(c: Cluster, cfg: Config, max_quote: float, urgent_hint: bool) -> tuple[int, dict[str, int], str]:
+
+def _money(value) -> float:
+    """A missing, blank or NaN amount is worth nothing.
+
+    `value or 0` does not catch NaN - NaN is truthy, survives into max() and makes round() raise.
+    """
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return v if math.isfinite(v) and v > 0 else 0.0
+
+
+def score_cluster(c: Cluster, cfg: Config, max_quote: float,
+                  urgent_hint: bool) -> tuple[int, dict[str, int], str, bool]:
     s = cfg.scoring
     tel = [x for x in c.of_kind("TELEMATICS") if x.status == "Active"]
     names = {4: "Critical", 3: "High", 2: "Medium", 1: "Low"}
+    # Strongest evidence wins. Taking the telematics score whenever ANY alert is present meant a
+    # Low alert landing on an inspection finding LOWERED the severity score (12 -> 4).
+    candidates = [s["base_severity"]]
     if tel:
-        sev = s["severity"].get(names.get(max(x.severity for x in tel), "Low"), 0)
-    elif c.of_kind("INSPECTION"):
-        sev = s["inspection_severity"]
-    else:
-        sev = s["base_severity"]
+        candidates.append(s["severity"].get(names.get(max(x.severity for x in tel), ""), 0))
+    if c.of_kind("INSPECTION"):
+        candidates.append(s["inspection_severity"])
+    sev = max(candidates)
 
     kinds = {k for k in ("TELEMATICS", "REPAIR_ORDER", "INSPECTION", "QUOTE") if c.of_kind(k)}
     cs = s["corroboration"]
@@ -27,9 +49,10 @@ def score_cluster(c: Cluster, cfg: Config, max_quote: float, urgent_hint: bool) 
     if c.of_kind("MAINTENANCE_DUE", "CONTRACT_WINDOW"):
         val = s["fixed_value"]
     else:
-        amounts = [q.attrs.get("amount", 0) for q in c.of_kind("QUOTE")]
-        amounts += [r.attrs.get("estimate", 0) or 0 for r in c.of_kind("REPAIR_ORDER")]
-        val = round(max(amounts, default=0) / max_quote * s["value_max"]) if max_quote else 0
+        amounts = [_money(q.attrs.get("amount")) for q in c.of_kind("QUOTE")]
+        amounts += [_money(r.attrs.get("estimate")) for r in c.of_kind("REPAIR_ORDER")]
+        biggest, ceiling = max(amounts, default=0.0), _money(max_quote)
+        val = round(biggest / ceiling * s["value_max"]) if ceiling and biggest else 0
 
     recommendations = " ".join(str(x.attrs.get("recommendation", "")) for x in c.of_kind("INSPECTION")).lower()
     maint = c.of_kind("MAINTENANCE_DUE")
@@ -47,4 +70,4 @@ def score_cluster(c: Cluster, cfg: Config, max_quote: float, urgent_hint: bool) 
     total = sum(breakdown.values())
     bands = s["bands"]
     band = "High" if total >= bands["High"] else "Medium" if total >= bands["Medium"] else "Low"
-    return total, breakdown, band
+    return total, breakdown, band, urgent

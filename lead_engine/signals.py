@@ -11,6 +11,9 @@ from .config import Config
 from .models import Cluster, Signal
 from .ontology import MachineContext
 
+# Quote statuses that end the commercial thread: won, or being drafted right now.
+RESOLVED_QUOTE = ("ACCEPTED", "DRAFT")
+
 ENGAGEMENT_KEYWORDS = [("cool", "Cooling"), ("renewal", "Contract"), ("contract", "Contract"),
                        ("maintenance", "General Service"), ("service", "General Service")]
 
@@ -103,6 +106,22 @@ def build_signals(ctx: MachineContext, cfg: Config) -> list[Signal]:
     return sigs
 
 
+def _links_forward(group: list[Signal]) -> bool:
+    """Should an older group be folded into the newest evidence on the same subsystem?
+
+    Unfinished commercial history should: an Open, Declined or Expired quote is exactly the
+    context BR06 and BR07 need when fresh evidence arrives on the same subsystem.
+
+    Two statuses must NOT travel forward. An ACCEPTED quote is closed business, and a DRAFT older
+    than the whole consolidation window is abandoned, not "being worked". Folding either one into
+    today's evidence let a months-old quote decide the outcome of a brand-new Critical alert,
+    because BR06 ("quote accepted" / "draft in progress") is checked before BR08 ever sees it.
+    """
+    if not all(s.kind in ("QUOTE", "ENGAGEMENT") for s in group):
+        return False
+    return not any(s.status in RESOLVED_QUOTE for s in group if s.kind == "QUOTE")
+
+
 def correlate(signals: list[Signal], cfg: Config) -> list[Cluster]:
     """BR04: same machine + subsystem, rolling window. Older quotes link to newer evidence (BR06/BR07)."""
     window = cfg.window("consolidation")
@@ -120,12 +139,13 @@ def correlate(signals: list[Signal], cfg: Config) -> list[Cluster]:
                 groups[-1].append(s)
             else:
                 groups.append([s])
-        # Link stale quote-only groups to the newest group on the same subsystem
+        # Link still-open commercial history to the newest group on the same subsystem
         if len(groups) > 1:
-            newest = groups[-1]
+            newest, kept, carried = groups[-1], [], []
             for gr in groups[:-1]:
-                if all(s.kind in ("QUOTE", "ENGAGEMENT") for s in gr):
-                    newest[:0] = gr
-            groups = [gr for gr in groups[:-1] if not all(s.kind in ("QUOTE", "ENGAGEMENT") for s in gr)] + [newest]
+                (carried if _links_forward(gr) else kept).append(gr)
+            for gr in carried:
+                newest[:0] = gr
+            groups = kept + [newest]
         clusters += [Cluster(signals[0].asset_id, sub, gr) for gr in groups]
     return clusters

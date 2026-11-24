@@ -4,14 +4,14 @@ load -> ontology -> signals -> correlate -> gates -> cluster rules -> score -> o
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pandas as pd
 
 from .config import Config, load_config
 from .custom_rules import apply_custom_rules
 from .ingest import Dataset, load_dataset
-from .models import OUTCOME_PRIORITY, Decision, MachineResult, RuleResult
+from .models import OUTCOME_PRIORITY, Decision, MachineResult, RuleResult, Signal
 from .ontology import Ontology
 from .rules import contract_eligible, decide_cluster, known_open_condition, machine_gates
 from .scoring import score_cluster
@@ -25,6 +25,9 @@ class EngineRun:
     ds: Dataset
     ontology: Ontology
     results: dict[str, MachineResult]
+    # Simulated evidence, by machine. Kept on the run so a live demo can be replayed: hand the
+    # same dict to the next run() and the injected alerts are still there after a data refresh.
+    injected: dict[str, list[Signal]] = field(default_factory=dict)
 
     @property
     def decisions(self) -> list[Decision]:
@@ -93,7 +96,10 @@ def evaluate_machine(asset_id: str, ont: Ontology, cfg: Config, extra_signals=No
                      rule_results=machine_rr + res["rule_results"], reason=res["reason"],
                      urgent=res["urgent"], **base)
         if d.outcome == "LEAD":
-            d.score, d.score_breakdown, d.band = score_cluster(c, cfg, max_quote, res["urgent"])
+            # Scoring owns the final urgency verdict: it sees the inspection wording, the overdue
+            # service hours and the contract window that the cluster rules do not look at. Taking
+            # the flag from the same place as the urgency points keeps badge and breakdown honest.
+            d.score, d.score_breakdown, d.band, d.urgent = score_cluster(c, cfg, max_quote, res["urgent"])
             d.approvals_required = list(approvals)  # copy: one list per Decision, never shared
         decisions.append((d, c))
 
@@ -119,22 +125,45 @@ def evaluate_machine(asset_id: str, ont: Ontology, cfg: Config, extra_signals=No
     return MachineResult(asset_id, outcome, final, machine_rr)
 
 
-def run(cfg: Config | None = None) -> EngineRun:
+def run(cfg: Config | None = None, injected: dict[str, list[Signal]] | None = None) -> EngineRun:
+    """Evaluate every machine.
+
+    `injected` carries simulated evidence from a previous run (see `fast_lane`). Passing it back
+    in is what makes a live demo survive a data refresh: the engine is still a pure function of
+    (workbook, config, injected evidence), and nothing is hidden in process state.
+    """
     cfg = cfg or load_config()
     ds = load_dataset(cfg)
     ont = Ontology(ds)
-    results = {aid: evaluate_machine(aid, ont, cfg) for aid in ont.machine_ids()}
-    return EngineRun(cfg, ds, ont, results)
+    injected = {k: list(v) for k, v in (injected or {}).items() if v}
+    results = {aid: evaluate_machine(aid, ont, cfg, extra_signals=injected.get(aid))
+               for aid in ont.machine_ids()}
+    return EngineRun(cfg, ds, ont, results, injected)
+
+
+SEVERITY_LEVELS = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1}
+
+
+def simulated_alert(asset_id: str, subsystem: str, description: str, when: pd.Timestamp,
+                    severity: str = "Critical", seq: int = 0) -> Signal:
+    """One simulated telematics event, clearly marked as such in its ID and its summary."""
+    rank = SEVERITY_LEVELS.get(severity, 4)
+    return Signal(signal_id=f"SIM-{asset_id}-{subsystem[:3].upper()}{seq + 1:02d}", kind="TELEMATICS",
+                  asset_id=asset_id, subsystem=subsystem, date=when, severity=rank, status="Active",
+                  summary=f"{description}, {severity}, Active (simulated)",
+                  attrs={"severity_name": severity, "simulated": True})
 
 
 def fast_lane(run_: EngineRun, asset_id: str, subsystem: str, description: str,
-              when: str | None = None) -> MachineResult:
-    """Critical-alert fast lane: inject one Critical active event and re-evaluate only that machine."""
-    from .models import Signal
+              when: str | None = None, severity: str = "Critical") -> MachineResult:
+    """Fast lane: add one simulated active event and re-evaluate only that machine.
+
+    The event is remembered on the run, so a second injection builds on the first instead of
+    replacing it, and a later full re-run can reproduce exactly what is on screen.
+    """
     ts = pd.Timestamp(when) if when else run_.cfg.as_of
-    sig = Signal(signal_id=f"SIM-{asset_id}-{ts:%m%d}", kind="TELEMATICS", asset_id=asset_id,
-                 subsystem=subsystem, date=ts, severity=4, status="Active",
-                 summary=f"{description}, Critical, Active (simulated)", attrs={"severity_name": "Critical"})
-    result = evaluate_machine(asset_id, run_.ontology, run_.cfg, extra_signals=[sig])
+    history = run_.injected.setdefault(asset_id, [])
+    history.append(simulated_alert(asset_id, subsystem, description, ts, severity, len(history)))
+    result = evaluate_machine(asset_id, run_.ontology, run_.cfg, extra_signals=history)
     run_.results[asset_id] = result
     return result

@@ -53,13 +53,17 @@ def rewrite_explanation(text: str, llm: LLM) -> dict:
     attempts = 1
     if missing or not out.strip():  # one guided retry: tell the model exactly which IDs it dropped
         try:
-            out = llm.complete(REWRITE_SYSTEM, f"<facts>\n{text}\n</facts>\n\n"
-                               f"Your previous rewrite dropped these IDs: {', '.join(missing)}. "
-                               "Rewrite again and include every one of them exactly as written.", feature="rewrite")
-        except Exception as exc:
-            return {"text": text, "ai": False, "attempts": 1, "note": f"AI call failed: {type(exc).__name__}"}
-        attempts = 2
-        missing = ids_preserved(text, out)
+            retry = llm.complete(REWRITE_SYSTEM, f"<facts>\n{text}\n</facts>\n\n"
+                                 f"Your previous rewrite dropped these IDs: {', '.join(missing)}. "
+                                 "Rewrite again and include every one of them exactly as written.", feature="rewrite")
+        except Exception:
+            # The retry is best-effort. If it cannot run we still know the first rewrite was
+            # unusable, so we report THAT: a transport error here would hide the real reason.
+            retry = ""
+        else:
+            attempts = 2
+        if retry.strip():
+            out, missing = retry, ids_preserved(text, retry)
     if missing or not out.strip():
         return {"text": text, "ai": False, "attempts": attempts,
                 "note": f"AI rewrite rejected after {attempts} attempt(s) (dropped {', '.join(missing)}); showing the rule-based text instead"}

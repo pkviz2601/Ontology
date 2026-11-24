@@ -160,12 +160,19 @@ def _decide_fault(c, ctx, cfg):
     rr = [RuleResult("BR04", "INFO", f"{len(c.signals)} record(s) on {c.subsystem} consolidated", c.ids)]
     ros, quotes = c.of_kind("REPAIR_ORDER"), c.of_kind("QUOTE")
 
-    # BR05 - open repair on the same subsystem
-    open_ro = [s for s in ros if s.status == "OPEN"]
-    if open_ro:
+    # BR05 - an open repair on this subsystem, anywhere on the machine.
+    # An In Progress repair is a STATE, not a point event. It does not stop being open because it
+    # was raised more than one consolidation window before the newest alert, so it must not be read
+    # from the cluster alone: a 60-day-old open repair and today's Critical alert land in different
+    # clusters, and the alert would have been sold as a fresh lead against work already under way.
+    open_ids = sorted({s.signal_id for s in ros if s.status == "OPEN"}
+                      | {r["repair_order_id"] for r in ctx.repair_orders
+                         if r["work_state"] == "OPEN" and r["subsystem"] == c.subsystem
+                         and not r["is_baseline"]})
+    if open_ids:
         rr.append(RuleResult("BR05", "SUPPRESS", "In Progress repair already addresses this subsystem",
-                             [s.signal_id for s in open_ro]))
-        return _result("ATTACH_TO_REPAIR", rr, f"Attach evidence to open repair {open_ro[0].signal_id}")
+                             open_ids))
+        return _result("ATTACH_TO_REPAIR", rr, f"Attach evidence to open repair {open_ids[0]}")
 
     # Quotes already won or being worked (BR06)
     if any(q.status == "ACCEPTED" for q in quotes):

@@ -9,6 +9,8 @@ from typing import Any
 import pandas as pd
 import yaml
 
+from .source import Source
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -26,7 +28,38 @@ class Config:
 
     @property
     def data_file(self) -> Path:
+        # An absolute path in data_file wins: `Path("/a") / "/b"` is "/b". That is how an uploaded
+        # workbook or a scenario copy takes over without any other code changing.
         return PROJECT_ROOT / self.raw["data_file"]
+
+    @property
+    def source(self) -> Source:
+        """The workbook this configuration reads, as a value that can report its own freshness."""
+        return Source(self.data_file,
+                      str(self.raw.get("data_source_label") or self.data_file.name),
+                      str(self.raw.get("data_source_kind", "workbook")))
+
+    @property
+    def work_dir(self) -> Path:
+        """Where the app may write: uploads, scenario copies and the database all live together."""
+        return self.sqlite_path.parent
+
+    @property
+    def require_authenticated(self) -> bool:
+        return bool(self.raw.get("storage", {}).get("require_authenticated", False))
+
+    def data_signature(self) -> str:
+        """Everything a run depends on besides the as-of date, as one short string.
+
+        A cache keyed on this re-runs the engine exactly when the workbook or the edited rules
+        change, and not otherwise. It is two stat() calls, so it is safe on every page render.
+        """
+        rules = rules_file()
+        try:
+            st = rules.stat() if rules and rules.exists() else None
+        except OSError:
+            st = None
+        return f"{self.source.signature()}|{f'{st.st_mtime_ns}-{st.st_size}' if st else 'none'}"
 
     def window(self, name: str) -> int:
         return int(self.raw["windows"][name])
