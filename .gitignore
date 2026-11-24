@@ -42,3 +42,8 @@ Thumbs.db
 
 # Local backups
 *_backup.txt
+
+# --- Written by the dashboard's Live data panel and the demo scenarios ---
+outputs/uploads/
+outputs/scenarios/
+rules_custom.yaml

@@ -1,17 +1,17 @@
 rank,opportunity_id,asset_id,subsystem,customer,dealer,offer,secondary,score,band,urgent,evidence,approval
-1,OPP-AST001-Cooling,AST001,Cooling,CUS001 Apex Aggregates,DLR01 North Ridge Equipment,OFF01,OFF03 after repair (BR11: known condition not covered),83,High,False,"IN001, RO001, Q001, EN001, TE0013, TE0012, TE0011",Dealer service sales lead
-2,OPP-AST013-Attachment,AST013,Attachment,CUS003 Cedar Civil Works,DLR03 Coastal Heavy Equipment,OFF01,"OFF02, OFF03 after repair (BR11: known condition not covered)",68,Medium,False,"Q013, IN013",Dealer service sales lead
-3,OPP-AST007-Powertrain,AST007,Powertrain,CUS007 Granite Ridge Mining,DLR03 Coastal Heavy Equipment,OFF05,,66,Medium,False,"Q007, TE0072, TE0071",Dealer service sales lead
-4,OPP-AST038-Cooling,AST038,Cooling,CUS008 Harbor Infrastructure,DLR04 Desert Industrial Support,OFF05,OFF02,58,Medium,False,"Q038A, Q038B, TE0381",Dealer service sales lead
-5,OPP-AST006-Electrical,AST006,Electrical,CUS006 Frontier Earthworks,DLR02 Prairie Machine Services,OFF01,OFF03 after repair (BR11: known condition not covered),54,Medium,False,"Q006, TE0062, TE0061",Dealer service sales lead
-6,OPP-AST003-Undercarriage,AST003,Undercarriage,CUS003 Cedar Civil Works,DLR03 Coastal Heavy Equipment,OFF05,,53,Medium,False,"IN003, Q003",Dealer service sales lead
-7,OPP-AST016-Contract,AST016,Contract,CUS006 Frontier Earthworks,DLR02 Prairie Machine Services,OFF03,OFF02,47,Medium,False,"EN016, CTR016",Dealer service sales lead
-8,OPP-AST008-GeneralService,AST008,General Service,CUS008 Harbor Infrastructure,DLR04 Desert Industrial Support,OFF02,,46,Medium,False,"IN008, MAINT-AST008",Dealer service sales lead
-9,OPP-AST014-GeneralService,AST014,General Service,CUS004 Delta Materials,DLR04 Desert Industrial Support,OFF02,,46,Medium,False,"MAINT-AST014, IN014",Dealer service sales lead
-10,OPP-AST015-Cooling,AST015,Cooling,CUS005 Evergreen Municipal,DLR01 North Ridge Equipment,OFF01,"OFF02, OFF03 after repair (BR11: known condition not covered)",42,Medium,False,"TE0152, TE0151",Dealer service sales lead
-11,OPP-AST010-Tires,AST010,Tires,CUS010 Juniper Logistics,DLR02 Prairie Machine Services,OFF05,OFF02,42,Medium,False,"IN010, Q010",Dealer service sales lead + Account manager
-12,OPP-AST004-Contract,AST004,Contract,CUS004 Delta Materials,DLR04 Desert Industrial Support,OFF03,,42,Medium,False,CTR004,Dealer service sales lead
-13,OPP-AST002-GeneralService,AST002,General Service,CUS002 Blue Creek Utilities,DLR02 Prairie Machine Services,OFF02,,38,Low,False,MAINT-AST002,Dealer service sales lead
+1,OPP-AST001-Cooling,AST001,Cooling,CUS001 Apex Aggregates,DLR01 North Ridge Equipment,OFF01,OFF03 after repair (BR11: known condition not covered),83,High,True,"IN001, RO001, Q001, EN001, TE0013, TE0012, TE0011",Dealer service sales lead
+2,OPP-AST013-Attachment,AST013,Attachment,CUS003 Cedar Civil Works,DLR03 Coastal Heavy Equipment,OFF01,"OFF02, OFF03 after repair (BR11: known condition not covered)",68,Medium,True,"Q013, IN013",Dealer service sales lead
+3,OPP-AST016-Contract,AST016,Contract,CUS006 Frontier Earthworks,DLR02 Prairie Machine Services,OFF03,OFF02,47,Medium,True,"EN016, CTR016",Dealer service sales lead
+4,OPP-AST008-GeneralService,AST008,General Service,CUS008 Harbor Infrastructure,DLR04 Desert Industrial Support,OFF02,,46,Medium,True,"IN008, MAINT-AST008",Dealer service sales lead
+5,OPP-AST014-GeneralService,AST014,General Service,CUS004 Delta Materials,DLR04 Desert Industrial Support,OFF02,,46,Medium,True,"MAINT-AST014, IN014",Dealer service sales lead
+6,OPP-AST004-Contract,AST004,Contract,CUS004 Delta Materials,DLR04 Desert Industrial Support,OFF03,,42,Medium,True,CTR004,Dealer service sales lead
+7,OPP-AST002-GeneralService,AST002,General Service,CUS002 Blue Creek Utilities,DLR02 Prairie Machine Services,OFF02,,38,Low,True,MAINT-AST002,Dealer service sales lead
+8,OPP-AST007-Powertrain,AST007,Powertrain,CUS007 Granite Ridge Mining,DLR03 Coastal Heavy Equipment,OFF05,,66,Medium,False,"Q007, TE0072, TE0071",Dealer service sales lead
+9,OPP-AST038-Cooling,AST038,Cooling,CUS008 Harbor Infrastructure,DLR04 Desert Industrial Support,OFF05,OFF02,58,Medium,False,"Q038A, Q038B, TE0381",Dealer service sales lead
+10,OPP-AST006-Electrical,AST006,Electrical,CUS006 Frontier Earthworks,DLR02 Prairie Machine Services,OFF01,OFF03 after repair (BR11: known condition not covered),54,Medium,False,"Q006, TE0062, TE0061",Dealer service sales lead
+11,OPP-AST003-Undercarriage,AST003,Undercarriage,CUS003 Cedar Civil Works,DLR03 Coastal Heavy Equipment,OFF05,,53,Medium,False,"IN003, Q003",Dealer service sales lead
+12,OPP-AST015-Cooling,AST015,Cooling,CUS005 Evergreen Municipal,DLR01 North Ridge Equipment,OFF01,"OFF02, OFF03 after repair (BR11: known condition not covered)",42,Medium,False,"TE0152, TE0151",Dealer service sales lead
+13,OPP-AST010-Tires,AST010,Tires,CUS010 Juniper Logistics,DLR02 Prairie Machine Services,OFF05,OFF02,42,Medium,False,"IN010, Q010",Dealer service sales lead + Account manager
 14,OPP-AST033-Electrical,AST033,Electrical,CUS003 Cedar Civil Works,DLR03 Coastal Heavy Equipment,OFF01,"OFF02, OFF03 after repair (BR11: known condition not covered)",32,Low,False,"TE0332, TE0331",Dealer service sales lead
 15,OPP-AST012-Contract,AST012,Contract,CUS002 Blue Creek Utilities,DLR02 Prairie Machine Services,OFF03,OFF02,31,Low,False,"CTR012, IN012",Dealer service sales lead
 16,OPP-AST037-Tires,AST037,Tires,CUS007 Granite Ridge Mining,DLR03 Coastal Heavy Equipment,OFF01,OFF02,23,Low,False,IN037,Dealer service sales lead
