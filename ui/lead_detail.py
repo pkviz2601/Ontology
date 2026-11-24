@@ -331,6 +331,9 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
     with st.container(border=True):
         st.markdown("#### Your decision")
         draft_text = st.session_state.get(f"dt-{opp}")
+        # Who is acting comes from the context, not from the two sidebar boxes. In the demo that
+        # principal is openly unauthenticated; behind real sign-in it is the signed-in person.
+        actor = ctx["principal"]
         if appr:
             who = f"{appr['approver']} ({appr['approver_role']}) on {appr['decided_at'][:16].replace('T', ' ')}"
             (st.success if status == "APPROVED" else st.info)(
@@ -348,19 +351,24 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
         reason = st.text_input("Reason (required to reject, optional to approve)", key=f"reason-{opp}")
         b1, b2, _ = st.columns([1, 1, 4])
         if b1.button("Approve", type="primary", key=f"ok-{opp}", icon=":material/check:"):
-            if needs_am and role != "Account Manager":
-                st.error("Only the account manager can approve this lead.")
+            # A friendlier message than the store's. The store makes the same check again and is
+            # the one that actually decides; this only saves a round trip.
+            if needs_am and not actor.is_account_manager:
+                st.error("Only the account manager can approve this lead (BR03).")
             else:
                 try:  # the store re-checks BR03 and that the lead is still open
                     # The approval is bound to the exact wording on screen, so it stays checkable
                     # afterwards whether what was sent is what was reviewed.
-                    store.approve(opp, user, role, "APPROVED", reason, d.offer_id, payload=draft_text)
+                    store.approve(opp, actor.user_id, actor.role, "APPROVED", reason, d.offer_id,
+                                  channel=actor.channel, authenticated=actor.authenticated,
+                                  payload=draft_text)
                     st.rerun()
                 except ValueError as exc:
                     st.error(str(exc))
         if b2.button("Reject", key=f"no-{opp}", icon=":material/close:"):
             try:
-                store.approve(opp, user, role, "REJECTED", reason, d.offer_id)
+                store.approve(opp, actor.user_id, actor.role, "REJECTED", reason, d.offer_id,
+                              channel=actor.channel, authenticated=actor.authenticated)
                 st.rerun()
             except ValueError as exc:
                 st.error(str(exc))
@@ -373,7 +381,8 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
             o3.write("")
             if o3.button("Save outcome", key=f"out-{opp}"):
                 try:
-                    res = store.record_outcome(opp, disp, reason, value, user)
+                    res = store.record_outcome(opp, disp, reason, value, actor.user_id,
+                                               authenticated=actor.authenticated)
                     st.success(f"Saved and linked to {', '.join(res['linked_signals'])}")
                 except ValueError as exc:
                     st.error(str(exc))

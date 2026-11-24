@@ -200,13 +200,16 @@ def _decide_fault(c, ctx, cfg):
         budget = any(q.attrs["loss_code"] == "BUDGET" for q in declined)
         if budget:
             if (cfg.as_of - last).days < cfg.window("declined_reengage"):
-                rr.append(RuleResult("BR07", "DEFER", "Budget decline less than 30 days ago",
+                rr.append(RuleResult("BR07", "DEFER",
+                                     f"Budget decline less than {cfg.window('declined_reengage')} days ago",
                                      [q.signal_id for q in declined]))
                 return _result("DEFERRED", rr, "Budget decline under 30 days ago")
             if not new_ev:
                 rr.append(RuleResult("BR07", "SUPPRESS", "No new material evidence since decline"))
                 return _result("NO_LEAD", rr, "Declined, no new evidence")
-            rr.append(RuleResult("BR07", "PASS", "Over 30 days since budget decline, with new evidence",
+            rr.append(RuleResult("BR07", "PASS",
+                                 f"{cfg.window('declined_reengage')} days or more since the budget decline, "
+                                 "with new evidence",
                                  [q.signal_id for q in declined] + [s.signal_id for s in new_ev]))
             reengage = True
         else:
