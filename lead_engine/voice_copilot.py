@@ -26,8 +26,9 @@ def spoken_name(lead: dict) -> str:
     return f"the {lead['customer']} {ctx['asset']['model']}"
 
 
-def session(dealer_id: str) -> None:
-    leads = tools.list_my_leads(dealer_id)
+def session(dealer_id: str | None = None) -> None:
+    # Dealer scope comes from the tool server's principal (LEAD_ENGINE_DEALER), not from a CLI arg.
+    leads = tools.list_my_leads()
     speak(f"You have {len(leads)} leads. Say 'top leads', 'why number 1', 'approve number 1', or 'person'.")
     while True:
         said = listen().lower()
@@ -55,10 +56,9 @@ def session(dealer_id: str) -> None:
             speak(text.split("Evidence:")[0].replace("\n", " "))
         elif "approve" in said:
             speak(f"Confirming: approve {lead['offer']} for {spoken_name(lead)}. Shall I go ahead? (yes/no)")  # VR01, VR02
-            if listen().lower().startswith("y"):
-                res = tools.approve_outreach(lead["opportunity_id"], approver="voice user",
-                                             approver_role="Service Sales Lead", decision="APPROVED",
-                                             confirmed=True, channel="voice")
+            if listen().strip().lower() in ("y", "yes", "yeah", "yep", "go ahead", "confirm"):
+                # Identity and channel come from the tool server's principal, never from here.
+                res = tools.approve_outreach(lead["opportunity_id"], decision="APPROVED", confirmed=True)
                 speak(res.get("error") or "Approved and logged.")         # VR03: tool errors are read out
             else:
                 speak("Cancelled, nothing changed.")

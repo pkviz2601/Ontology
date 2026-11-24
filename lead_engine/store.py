@@ -1,22 +1,32 @@
 """Step 7b-8: persist decisions, human approvals, outcomes and review tasks in SQLite.
 
-Approvals and outcomes are APPEND-ONLY: every decision is kept, and the most recent row for an
-opportunity is the current one. `table()` returns that current view (what the dashboards want);
-`history()` returns the full trail (what an audit wants).
+Three properties this module is responsible for, because it is the one place every caller passes
+through (dashboard, MCP tool server, LangGraph workflow, voice agent, a direct call):
 
-Business rules that guard a write live HERE, not only in the UI or the MCP tool, so that every
-caller - dashboard, MCP tool server, LangGraph workflow, voice agent, a direct call - is covered.
+1. Business rules that guard a write are enforced HERE, not only in the UI or in a tool. BR03 lived
+   in the UI and in the MCP tool, and the workflow had no check at all.
+2. Approvals and outcomes are APPEND-ONLY. Every decision is kept; the most recent row for an
+   opportunity is the current one. `table()` gives that current view (what the dashboards want),
+   `history()` gives the full trail (what an audit wants).
+3. A validation and the write it guards happen in ONE transaction, so a concurrent writer cannot
+   slip between them.
+
+Connections are per-thread. Streamlit serves each session on its own thread and sqlite3 connections
+are not safe to share across threads; one shared connection also means one thread's commit() commits
+another thread's half-finished work.
 """
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
-from datetime import datetime
+import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .models import Decision
+from .principal import ACCOUNT_MANAGER, normalise_role
 
-ACCOUNT_MANAGER = "account manager"
 DECISIONS = ("APPROVED", "REJECTED")
 DISPOSITIONS = ("WON", "LOST", "DEFERRED")
 
@@ -50,113 +60,179 @@ CREATE TABLE IF NOT EXISTS llm_eval (ts TEXT, kind TEXT, payload TEXT);
 """
 
 
-def _norm_role(role: str | None) -> str:
-    """Case- and whitespace-insensitive role name, so 'Account Manager ' == 'account manager'."""
-    return " ".join(str(role or "").split()).lower()
+def _now() -> str:
+    """Timezone-aware timestamp. A naive local time is ambiguous in an audit trail."""
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
 def _norm_token(value: str | None) -> str:
-    """Normalise a caller-supplied enum token (decision, disposition, channel)."""
+    """Normalise a caller-supplied enum token (decision, disposition) before any gate reads it."""
     return str(value or "").strip().upper()
 
 
+def _check_money(value: float) -> float:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("value must be a number") from None
+    if not math.isfinite(v):
+        raise ValueError("value must be a finite number")
+    if v < 0:
+        raise ValueError("value cannot be negative")
+    return v
+
+
 class Store:
-    def __init__(self, path: str | Path):
+    """SQLite persistence. Safe to share between threads: each thread gets its own connection."""
+
+    def __init__(self, path: str | Path, as_of: str | None = None, require_authenticated: bool = False):
+        self.path = str(path)
+        self.as_of = as_of
+        self.require_authenticated = require_authenticated
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.con = sqlite3.connect(str(path), check_same_thread=False)
-        self.con.row_factory = sqlite3.Row
+        self._local = threading.local()
         self._migrate_append_only()
         self.con.executescript(SCHEMA)
+
+    # ------------------------------------------------------------------ connection
+    @property
+    def con(self) -> sqlite3.Connection:
+        """This thread's connection, opened on first use."""
+        c = getattr(self._local, "con", None)
+        if c is None:
+            c = sqlite3.connect(self.path, check_same_thread=False, timeout=30.0, isolation_level=None)
+            c.row_factory = sqlite3.Row
+            c.execute("PRAGMA journal_mode=WAL")    # concurrent readers alongside one writer
+            c.execute("PRAGMA busy_timeout=30000")  # wait rather than raise when another write is in flight
+            c.execute("PRAGMA foreign_keys=ON")
+            self._local.con = c
+        return c
+
+    def _write(self, fn):
+        """Run fn inside one immediate transaction, so a validate-then-insert cannot interleave."""
+        con = self.con
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            result = fn(con)
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
+        con.execute("COMMIT")
+        return result
 
     # ------------------------------------------------------------------ schema
     def _migrate_append_only(self) -> None:
         """Rebuild a pre-existing single-row-per-opportunity table as append-only, keeping its rows."""
+        con = self.con
         for name, (ddl, cols) in APPEND_ONLY.items():
-            existing = [r["name"] for r in self.con.execute(f"PRAGMA table_info({name})")]  # noqa: S608 (fixed names)
+            existing = [r["name"] for r in con.execute(f"PRAGMA table_info({name})")]  # noqa: S608 (fixed names)
             if not existing or "id" in existing:
-                continue  # table absent (created fresh) or already migrated
+                continue  # table absent (created fresh below) or already migrated
             shared = [c for c in cols if c in existing]
-            self.con.execute(f"ALTER TABLE {name} RENAME TO {name}_legacy")  # noqa: S608
-            self.con.execute(ddl)
+            con.execute("BEGIN IMMEDIATE")
+            con.execute(f"ALTER TABLE {name} RENAME TO {name}_legacy")  # noqa: S608
+            con.execute(ddl)
             if shared:
                 joined = ", ".join(shared)
-                self.con.execute(  # noqa: S608 (column names come from our own constants)
+                con.execute(  # noqa: S608 (column names come from our own constants)
                     f"INSERT INTO {name} ({joined}) SELECT {joined} FROM {name}_legacy ORDER BY rowid")
-            self.con.execute(f"DROP TABLE {name}_legacy")  # noqa: S608
-            self.con.commit()
+            con.execute(f"DROP TABLE {name}_legacy")  # noqa: S608
+            con.execute("COMMIT")
+
+    # ------------------------------------------------------------------ guards
+    def _require_auth(self, authenticated: bool) -> None:
+        if self.require_authenticated and not authenticated:
+            raise ValueError("this deployment requires an authenticated caller for approvals and outcomes")
+
+    def _open_lead(self, con: sqlite3.Connection, opportunity_id: str) -> sqlite3.Row:
+        """The decision row, if it is an open lead from the run this Store belongs to."""
+        row = con.execute("SELECT outcome, payload, as_of FROM decisions WHERE opportunity_id=?",
+                          (opportunity_id,)).fetchone()
+        if not row or row["outcome"] != "LEAD":
+            raise ValueError(f"{opportunity_id} is not an open lead")
+        if self.as_of is not None and row["as_of"] != self.as_of:
+            # A row left behind by an earlier run is not something anyone should still be approving.
+            raise ValueError(f"{opportunity_id} is from an earlier run ({row['as_of']}); re-run the engine")
+        return row
 
     # ------------------------------------------------------------------ writes
     def save_decisions(self, decisions: list[Decision], as_of: str) -> None:
         rows = [(d.opportunity_id, d.asset_id, d.subsystem, d.outcome, d.dealer_id, d.offer_id, d.score,
                  d.band, int(d.urgent), as_of, json.dumps(d.to_dict(), default=str)) for d in decisions]
-        self.con.executemany("INSERT OR REPLACE INTO decisions VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
-        self.con.commit()
+        self._write(lambda con: con.executemany(
+            "INSERT OR REPLACE INTO decisions VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows))
 
     def approve(self, opportunity_id: str, approver: str, approver_role: str, decision: str,
-                reason: str = "", offer_id: str = "", channel: str = "dashboard") -> dict:
+                reason: str = "", offer_id: str = "", channel: str = "dashboard",
+                authenticated: bool = True) -> dict:
         """Record an approval or rejection. Enforces BR03 for every caller.
 
-        The decision token is normalised BEFORE it is used in any gate, so that a differently-cased
-        spelling cannot take a different path through the checks.
+        The decision token is normalised BEFORE any gate reads it, so a differently-cased spelling
+        cannot take a different path through the checks.
         """
         decision = _norm_token(decision)
         if decision not in DECISIONS:
             raise ValueError("decision must be APPROVED or REJECTED")
         if decision == "REJECTED" and not reason:
             raise ValueError("a reason is required when rejecting")
-        row = self.con.execute("SELECT outcome, payload FROM decisions WHERE opportunity_id=?",
-                               (opportunity_id,)).fetchone()
-        if not row or row["outcome"] != "LEAD":
-            raise ValueError(f"{opportunity_id} is not an open lead")
+        self._require_auth(authenticated)
 
-        # BR03: an Account-Manager-Only customer can only be APPROVED by the account manager.
-        # Enforced in the store so the UI, the MCP tool, the workflow and the voice agent are all covered.
-        try:
-            required = json.loads(row["payload"]).get("approvals_required") or []
-        except (TypeError, ValueError, json.JSONDecodeError):
-            required = []
-        if decision == "APPROVED" and any(_norm_role(r) == ACCOUNT_MANAGER for r in required) \
-                and _norm_role(approver_role) != ACCOUNT_MANAGER:
-            raise ValueError("Account Manager Only customer: account-manager approval required (BR03)")
+        def body(con: sqlite3.Connection) -> dict:
+            row = self._open_lead(con, opportunity_id)
+            # BR03: an Account-Manager-Only customer can only be APPROVED by the account manager.
+            try:
+                required = json.loads(row["payload"]).get("approvals_required") or []
+            except (TypeError, ValueError):
+                required = []
+            if decision == "APPROVED" and any(normalise_role(r) == ACCOUNT_MANAGER for r in required) \
+                    and normalise_role(approver_role) != ACCOUNT_MANAGER:
+                raise ValueError("Account Manager Only customer: account-manager approval required (BR03)")
+            con.execute(
+                f"INSERT INTO approvals ({', '.join(APPROVALS_COLS)}) VALUES (?,?,?,?,?,?,?,?)",
+                (opportunity_id, approver, approver_role, decision, offer_id, reason, channel, _now()))
+            return {"opportunity_id": opportunity_id, "decision": decision}
 
-        self.con.execute(
-            f"INSERT INTO approvals ({', '.join(APPROVALS_COLS)}) VALUES (?,?,?,?,?,?,?,?)",
-            (opportunity_id, approver, approver_role, decision, offer_id, reason, channel,
-             datetime.now().isoformat(timespec="seconds")))
-        self.con.commit()
-        return {"opportunity_id": opportunity_id, "decision": decision}
+        return self._write(body)
 
     def record_outcome(self, opportunity_id: str, disposition: str, reason: str = "",
-                       value: float = 0.0, recorded_by: str = "") -> dict:
+                       value: float = 0.0, recorded_by: str = "", authenticated: bool = True) -> dict:
         disposition = _norm_token(disposition)
         if disposition not in DISPOSITIONS:
             raise ValueError("disposition must be WON, LOST or DEFERRED")
-        appr = self.current_approval(opportunity_id)
-        if not appr or appr["decision"] != "APPROVED":
-            raise ValueError("an outcome can only be recorded for an approved lead")
-        payload = json.loads(self.con.execute("SELECT payload FROM decisions WHERE opportunity_id=?",
-                                              (opportunity_id,)).fetchone()["payload"])
-        self.con.execute(
-            f"INSERT INTO outcomes ({', '.join(OUTCOMES_COLS)}) VALUES (?,?,?,?,?,?,?)",
-            (opportunity_id, disposition, reason, value, ",".join(payload["signal_ids"]),
-             recorded_by, datetime.now().isoformat(timespec="seconds")))
-        self.con.commit()
-        return {"opportunity_id": opportunity_id, "disposition": disposition, "linked_signals": payload["signal_ids"]}
+        value = _check_money(value)
+        self._require_auth(authenticated)
+
+        def body(con: sqlite3.Connection) -> dict:
+            appr = con.execute("SELECT decision FROM approvals WHERE opportunity_id=? ORDER BY id DESC LIMIT 1",
+                               (opportunity_id,)).fetchone()
+            if not appr or appr["decision"] != "APPROVED":
+                raise ValueError("an outcome can only be recorded for an approved lead")
+            row = con.execute("SELECT payload FROM decisions WHERE opportunity_id=?", (opportunity_id,)).fetchone()
+            if not row:
+                raise ValueError(f"{opportunity_id} has no decision on record")
+            signal_ids = json.loads(row["payload"]).get("signal_ids") or []
+            con.execute(
+                f"INSERT INTO outcomes ({', '.join(OUTCOMES_COLS)}) VALUES (?,?,?,?,?,?,?)",
+                (opportunity_id, disposition, reason, value, ",".join(signal_ids), recorded_by, _now()))
+            return {"opportunity_id": opportunity_id, "disposition": disposition, "linked_signals": signal_ids}
+
+        return self._write(body)
 
     def log_usage(self, row: dict) -> None:
-        self.con.execute("INSERT INTO llm_usage VALUES (?,?,?,?,?,?,?,?)",
-                         (row["ts"], row["feature"], row["model"], row["prompt_tokens"], row["completion_tokens"],
-                          row["latency_ms"], row["ok"], row.get("error", "")))
-        self.con.commit()
+        self._write(lambda con: con.execute(
+            "INSERT INTO llm_usage VALUES (?,?,?,?,?,?,?,?)",
+            (row["ts"], row["feature"], row["model"], row["prompt_tokens"], row["completion_tokens"],
+             row["latency_ms"], row["ok"], row.get("error", ""))))
 
     def save_eval(self, kind: str, payload: dict) -> None:
-        self.con.execute("INSERT INTO llm_eval VALUES (?,?,?)",
-                         (datetime.now().isoformat(timespec="seconds"), kind, json.dumps(payload, default=str)))
-        self.con.commit()
+        self._write(lambda con: con.execute(
+            "INSERT INTO llm_eval VALUES (?,?,?)", (_now(), kind, json.dumps(payload, default=str))))
 
     # ------------------------------------------------------------------ reads
     def last_evals(self, kind: str, limit: int = 5) -> list[dict]:
-        rows = self.con.execute("SELECT ts, payload FROM llm_eval WHERE kind=? ORDER BY ts DESC LIMIT ?", (kind, limit)).fetchall()
+        rows = self.con.execute(
+            "SELECT ts, payload FROM llm_eval WHERE kind=? ORDER BY ts DESC, rowid DESC LIMIT ?",
+            (kind, limit)).fetchall()
         return [{"ts": r["ts"], **json.loads(r["payload"])} for r in rows]
 
     def current_approval(self, opportunity_id: str) -> dict | None:
