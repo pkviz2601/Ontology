@@ -51,9 +51,12 @@ def test_rule_that_never_matches_changes_nothing():
 
 
 def test_malformed_saved_rule_is_ignored_not_fatal():
+    """Ignored means ignored. `in ("LEAD", "REVIEW")` also accepted the rule being APPLIED."""
     cfg = load_config()
     cfg.raw["custom_rules"] = [{"id": "BR16", "field": "asset.nope", "operator": "==", "value": "x"}]
-    assert evaluate_machine("AST001", run(load_config()).ontology, cfg).outcome in ("LEAD", "REVIEW")
+    res = evaluate_machine("AST001", run(load_config()).ontology, cfg)
+    assert res.outcome == "LEAD"
+    assert not [x for d in res.decisions for x in d.rule_results if x.rule_id == "BR16"]
 
 
 def test_custom_rule_cannot_lift_a_suppression():

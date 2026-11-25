@@ -47,7 +47,10 @@ CHOICES = [
 
 
 def _critical_alerts(r) -> list[dict]:
-    """Critical, still-active alerts and what became of each machine (live)."""
+    """Critical, still-active alerts and what became of each machine (live).
+
+    One of the four urgency triggers, not the definition of urgency - see `_urgent`.
+    """
     from .machines_view import LABEL
     tel = r.ds.telematics
     crit = tel[(tel["severity_rank"] >= 4) & (tel["event_status"].astype(str).str.lower() == "active")]
@@ -67,11 +70,14 @@ def _urgent(ctx: dict, audience: str) -> None:
     r = ctx["r"]
     urgent = [d for d in r.leads if d.urgent]
     st.markdown("#### Urgent leads")
-    st.markdown("**What it is:** a lead is **URGENT** when its machine and subsystem have a **Critical alert that is still Active** (rule BR08). "
-                "Nothing else sets it. Urgent leads sit at the top of the Lead queue, above higher-scoring ones, with a red URGENT badge.")
+    st.markdown("**What it is:** a lead is **URGENT** when any one of four things is true: a **Critical alert "
+                "that is still Active**, an **inspection that says to act before further use or immediately**, "
+                "**service overdue by operating hours**, or a **contract inside its renewal window**. "
+                "Urgent leads sit at the top of the Lead queue, above higher-scoring ones, with a red URGENT badge.")
     k = st.columns(3)
     k[0].metric("Urgent leads now", len(urgent))
-    k[1].metric("Critical active alerts", len(_critical_alerts(r)))
+    k[1].metric("Critical active alerts", len(_critical_alerts(r)),
+                help="One of the four triggers. Most urgent leads in this data are urgent for one of the other three.")
     k[2].metric("Score 'urgency' points", f"{r.cfg.scoring['urgency']} max",
                 help="A separate part of the score for time-sensitive leads. It never sets the URGENT flag.")
     if audience == "rep":
@@ -84,7 +90,8 @@ def _urgent(ctx: dict, audience: str) -> None:
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={"Why": st.column_config.TextColumn(width="large")})
         st.caption("A Critical alert makes a lead urgent only if the machine first passes ownership, consent, warranty and open-repair checks. "
-                   "Otherwise it goes to review and no urgent lead exists.")
+                   "Otherwise it goes to review and no urgent lead exists - which is why the two numbers above do not match, "
+                   "and why a lead can be urgent with no Critical alert at all.")
     else:
         st.info("No Critical active alerts in the data.")
 

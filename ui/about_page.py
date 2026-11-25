@@ -157,7 +157,7 @@ def render(ctx: dict) -> None:
             "- `tests/expected_outcomes.csv` holds the expected outcome for **all 40 machines**.\n"
             "- Rule tests for BR01-BR15, score checks, data-quality logging, workflow pause/resume, tool guards.\n"
             "- GPT-4o layer tested with a fake client, so tests need no network.\n"
-            "- Run `python -m pytest -q` (90+ tests); the **Evaluation and Cost** page shows the results live.")
+            "- Run `python -m pytest -q` (219 tests); the **Evaluation and Cost** page shows the results live.")
         st.subheader("Stated assumptions")
         st.markdown(
             f"- As-of date is **{cfg.as_of:%d %b %Y}** (configurable).\n"

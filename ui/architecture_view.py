@@ -1,7 +1,6 @@
 """About Project > Architecture: layers, runtime flow, module map (line counts read from disk), decisions, ways to run."""
 from __future__ import annotations
 
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -12,7 +11,9 @@ from . import diagrams, stack_view
 
 # file -> (layer, responsibility)
 MODULES = {
-    "app.py": ("1 Presentation", "Streamlit router: shared sidebar, cached engine run, page navigation"),
+    "app.py": ("1 Presentation", "Streamlit entrypoint: page configuration and navigation, nothing else"),
+    "ui/runtime.py": ("1 Presentation", "Shared state: the cached engine run, the store, the LLM, "
+                                        "the acting identity, the sidebar and the live-data watch"),
     "ui/about_page.py": ("1 Presentation", "About Project page and its tabs"),
     "ui/lead_engine_page.py": ("1 Presentation", "Lead Engine page: queue, detail, copilot, machines, outcomes, data quality"),
     "ui/human_loop_page.py": ("1 Presentation", "Human in the Loop page: checkpoints and live queues"),
@@ -80,7 +81,7 @@ def render(ctx: dict) -> None:
     view = df if pick == "All" else df[df["Layer"] == pick]
     st.dataframe(view, hide_index=True, column_config={"Responsibility": st.column_config.TextColumn(width="large"),
                                                        "Lines": st.column_config.NumberColumn(width="small")})
-    st.caption(f"{len(df)} source files, {int(df['Lines'].sum()):,} lines (read from disk). 90+ automated tests cover the engine, rules, scoring, workflow and AI guards.")
+    st.caption(f"{len(df)} source files, {int(df['Lines'].sum()):,} lines (read from disk). 219 automated tests cover the engine, rules, scoring, workflow and AI guards.")
 
     st.markdown("#### Key design decisions")
     st.table(pd.DataFrame([
@@ -114,7 +115,7 @@ def render(ctx: dict) -> None:
         ("Fast lane", "`python run_pipeline.py --fast-lane AST013 --subsystem Hydraulics`", "Injects a Critical alert; pinned first"),
         ("Workflow", "`python -m lead_engine.workflow AST001`", "Pauses for approval, then resumes"),
         ("Tool server", "`python -m lead_engine.mcp_server`", "MCP over stdio"),
-        ("Tests", "`python -m pytest -q`", "90+ tests, no network needed"),
+        ("Tests", "`python -m pytest -q`", "219 tests, no network needed"),
     ], columns=["Mode", "Command", "What it does"]))
 
     st.markdown("#### Scaling path")

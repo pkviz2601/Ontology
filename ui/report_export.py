@@ -6,7 +6,6 @@ Share it in Teams as an attachment or put it on SharePoint; recipients open it i
 from __future__ import annotations
 
 import html
-import json
 from datetime import datetime
 from pathlib import Path
 
@@ -22,9 +21,9 @@ from .architecture_view import MODULES, _lines
 from .dq_view import _frame as dq_frame
 from .machines_view import LABEL, _frame as machines_frame
 from .machines_view import distribution
-from .report_content import DATA_SENT, OPEN_ITEMS, RISKS
+from .report_content import DATA_SENT, RISKS
 from .schema_view import DERIVED, SQLITE_NOTES, TABLES, _entities
-from .scoring_view import COLOR, FACTORS, NAME, band_of, explain_score, factor_importance
+from .scoring_view import COLOR, FACTORS, NAME, explain_score, factor_importance
 
 VIZ = Path(__file__).parent / "assets" / "viz-standalone.js"
 e = html.escape

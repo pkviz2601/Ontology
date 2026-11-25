@@ -61,9 +61,13 @@ def test_out_of_scope_machines_are_refused(engine_run):
 
 
 def test_copilot_tool_results_are_json_serialisable(engine_run):
+    """Without `default=str` - which is what made this vacuous, since it stringifies anything.
+
+    A tool result goes into a chat message, so it has to be plain JSON on its own merits.
+    """
     tools = CopilotTools(engine_run)
     for name in ("list_leads", "portfolio_summary"):
-        json.dumps(tools.call(name, {}), default=str)
+        json.dumps(tools.call(name, {}))
 
 
 # ------------------------------------------------------------------ configuration

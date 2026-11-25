@@ -38,16 +38,20 @@ def explain_score(d, cluster, cfg, max_quote: float, max_quote_id: str = "") -> 
     # severity ---------------------------------------------------------------------------
     tel = [x for x in cluster.of_kind("TELEMATICS") if x.status == "Active"]
     insp = cluster.of_kind("INSPECTION")
+    # Strongest evidence wins, exactly as score_cluster does it. This used to read "if tel ...
+    # elif insp ...", which is the shape score_cluster was fixed out of: a Low alert landing on
+    # an inspection finding scored 4 here and 12 in the engine, and nothing compared them.
+    candidates = [(s["base_severity"], "No alert or inspection (maintenance or contract lead)", [])]
     if tel:
         top = max(x.severity for x in tel)
-        sev = s["severity"].get(SEV_NAMES.get(top, "Low"), 0)
-        why = f"Strongest active alert is {SEV_NAMES.get(top, 'Low')} ({max(tel, key=lambda x: x.severity).signal_id})"
-        recs = [_rec(x) for x in sorted(tel, key=lambda x: x.date)]
-    elif insp:
-        sev, why = s["inspection_severity"], "No active alert, but an inspection found the problem"
-        recs = [_rec(x) for x in insp]
-    else:
-        sev, why, recs = s["base_severity"], "No alert or inspection (maintenance or contract lead)", []
+        candidates.append((s["severity"].get(SEV_NAMES.get(top, "Low"), 0),
+                           f"Strongest active alert is {SEV_NAMES.get(top, 'Low')} "
+                           f"({max(tel, key=lambda x: x.severity).signal_id})",
+                           [_rec(x) for x in sorted(tel, key=lambda x: x.date)]))
+    if insp:
+        candidates.append((s["inspection_severity"], "An inspection found the problem",
+                           [_rec(x) for x in insp]))
+    sev, why, recs = max(candidates, key=lambda x: x[0])
     out.append(("severity", sev, why, recs, ""))
 
     # corroboration ----------------------------------------------------------------------
@@ -96,8 +100,13 @@ def explain_score(d, cluster, cfg, max_quote: float, max_quote_id: str = "") -> 
     rec_text = " ".join(str(x.attrs.get("recommendation", "")) for x in insp).lower()
     maint = cluster.of_kind("MAINTENANCE_DUE")
     triggers, recs = [], []
-    if d.urgent:
+    # Name the trigger that actually fired. `if d.urgent` printed "a Critical active alert" for
+    # every urgent lead, including contract and maintenance leads whose clusters hold no
+    # telematics record at all.
+    critical = [x for x in cluster.of_kind("TELEMATICS") if x.status == "Active" and x.severity >= 4]
+    if critical:
         triggers.append("a Critical active alert")
+        recs += [_rec(x) for x in critical]
     if "before" in rec_text or "immediately" in rec_text:
         triggers.append("an inspection says to act before use / immediately")
         recs += [{"Record": x.signal_id, "Trigger": "Inspection recommendation", "Text": x.attrs.get("recommendation", "")}
@@ -108,7 +117,12 @@ def explain_score(d, cluster, cfg, max_quote: float, max_quote_id: str = "") -> 
     if any(w.status == "RENEWAL" for w in cluster.of_kind("CONTRACT_WINDOW")):
         triggers.append("a contract is in its renewal window")
         recs += [{"Record": w.signal_id, "Trigger": "Renewal window", "Text": w.summary} for w in cluster.of_kind("CONTRACT_WINDOW")]
-    out.append(("urgency", s["urgency"] if triggers else 0,
+    # The engine also honours an urgency carried in from the cluster rules (BR13 on a Critical
+    # finding, for one), so an urgent lead with none of the four local triggers is still urgent -
+    # say so rather than print a reason that is not there.
+    if d.urgent and not triggers:
+        triggers.append("the rules that decided this lead marked it time-critical")
+    out.append(("urgency", s["urgency"] if d.urgent else 0,
                 ("Urgent because " + " and ".join(triggers)) if triggers else "Nothing marks this as time-critical", recs, ""))
 
     # recency ----------------------------------------------------------------------------
@@ -316,7 +330,7 @@ def render(ctx: dict) -> None:
     for col, name in zip(b, ["High", "Medium", "Low"]):
         col.metric(f"{name} priority", int(bands.get(name, 0)))
     c1, c2 = st.columns(2)
-    c1.markdown("**How leads are ordered**\n1. Urgent leads (a Critical alert) are pinned first\n2. Then higher score\n"
+    c1.markdown("**How leads are ordered**\n1. Urgent leads are pinned first\n2. Then higher score\n"
                 "3. Ties: higher severity, then machine ID\n\nThe dealer sees this order in the lead queue.")
     c2.markdown("**What the score is not**\n- Not a probability of winning the deal\n- Not used for eligibility: rules BR01-BR15 decide that first\n"
                 "- Weights are proposals; tune them with the business in *Business rules > Tunable parameters*\n"

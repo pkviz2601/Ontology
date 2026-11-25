@@ -14,3 +14,12 @@ def test_explanation_matches_engine_for_every_lead(engine_run):
         assert {x["key"]: x["points"] for x in steps} == d.score_breakdown, d.opportunity_id
         assert sum(x["points"] for x in steps) == d.score
         assert all(x["why"] for x in steps)
+
+        # The words have to be true as well as present. `all(x["why"] for x in steps)` could
+        # never fail - every `why` is a non-empty f-string - so the page told every urgent lead
+        # it had a Critical active alert, including contract leads with no telematics at all.
+        why = next(x["why"] for x in steps if x["key"] == "urgency")
+        has_critical = any(s.kind == "TELEMATICS" and s.status == "Active" and s.severity >= 4
+                           for s in cl.signals)
+        assert has_critical == ("a Critical active alert" in why), f"{d.opportunity_id}: {why}"
+        assert ("Urgent because" in why) == d.urgent, f"{d.opportunity_id}: {why}"

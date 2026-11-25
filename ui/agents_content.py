@@ -18,7 +18,7 @@ KIND_COLOR = {"DET": "#d6e6fa", "FLOW": "#fde9bf", "SKILL": "#e9dcf7", "AGENT": 
 AGENTS: list[dict] = [
     {"id": "A1", "name": "Data Steward", "kind": "DET", "autonomy": "None: fixed code", "model": "None",
      "role": "Loads the Excel extracts, types and normalises every column, and logs data-quality findings. Raw sheets are never edited.",
-     "inputs": "Case workbook (12 data sheets, Business Rules, Offers)", "outputs": "Clean tables and a data-quality log",
+     "inputs": "Case workbook (12 data sheets, Business Rules and Offers among them)", "outputs": "Clean tables and a data-quality log",
      "tools": "Read workbook", "guardrails": "Raw data is read-only; every fix is a logged finding, not a silent change",
      "human": "Data owner resolves the findings", "code": "lead_engine/ingest.py"},
     {"id": "A2", "name": "Ontology Builder", "kind": "DET", "autonomy": "None: fixed code", "model": "None",

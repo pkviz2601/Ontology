@@ -29,7 +29,6 @@ def test_no_agent_may_contact_a_customer_or_approve_alone():
 
 def test_llm_agents_are_exactly_those_that_call_the_model():
     import re
-    from pathlib import Path
     ai_src = (ac.ROOT / "lead_engine" / "ai.py").read_text(encoding="utf-8") + (ac.ROOT / "lead_engine" / "copilot.py").read_text(encoding="utf-8")
     features = set(re.findall(r'feature="(\w+)"', ai_src))
     assert features == {"rewrite", "draft", "judge", "critic", "copilot"}
