@@ -1,8 +1,10 @@
 """LangGraph agent workflow for ONE machine, with a human-approval interrupt.
 
-Nodes: load_context -> correlate -> decide -> explain -> human_approval -> record
-The decide node calls the deterministic rules engine; the only LLM use is inside explain
-(optional polish). human_approval pauses the graph until a person resumes it.
+Nodes: load_context -> correlate -> decide -> human_approval -> record
+The decide node calls the deterministic rules engine and writes the explanation with it; there
+is no separate explain node. No node calls a language model unless `llm.polish_on_run` is on in
+config.yaml, in which case decide reaches the optional rewrite. human_approval pauses the graph
+until a person resumes it.
 """
 from __future__ import annotations
 
@@ -74,11 +76,23 @@ def build_graph(ont: Ontology, cfg: Config, store: Store | None = None,
 
     def record(state: LeadState) -> LeadState:
         errors: list[str] = []
+        # Which opportunities this run actually produced, and whose they are. The resume payload
+        # names an opportunity, and naming one is itself an authorisation decision: without this
+        # a principal scoped to one dealer could resume a thread and approve another dealer's
+        # lead. The decisions come from the decide node, not from the payload.
+        scope = {d["opportunity_id"]: d.get("dealer_id", "") for d in state.get("decisions", [])}
         for a in state.get("approvals", []):
             if not store:
                 continue
+            opp = a.get("opportunity_id", "?")
+            if opp not in scope:
+                errors.append(f"{opp}: not an opportunity from this run")
+                continue
+            if not who.may_access_dealer(scope[opp]):
+                errors.append(f"{opp}: belongs to {scope[opp]}, outside {who.describe()}")
+                continue
             try:
-                store.approve(a["opportunity_id"], who.user_id, who.role, a["decision"],
+                store.approve(opp, who.user_id, who.role, a["decision"],
                               a.get("reason", ""), a.get("offer_id", ""), who.channel,
                               authenticated=who.authenticated)
             except (ValueError, KeyError) as exc:

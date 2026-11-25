@@ -121,12 +121,27 @@ class LLM:
         return msg.content or ""
 
     def complete_json(self, system: str, user: str, feature: str = "other") -> dict:
+        """Always a dict, whatever the model returns.
+
+        `[1, 2]`, `"send"`, `42` and `null` are all valid JSON, and json_mode does not rule them
+        out. Every caller then does `.get(...)` on the result, so a non-object answer used to
+        crash the critic and the judge panel one line later. A model that did not answer in the
+        shape it was asked for has failed; that is reported, not raised.
+        """
         text = self.complete(system, user, json_mode=True, feature=feature)
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError:
+        data = _json_or_none(text)
+        if not isinstance(data, dict):
             match = re.search(r"\{.*\}", text, re.S)
-            return json.loads(match.group(0)) if match else {"error": "invalid JSON", "raw": text[:300]}
+            data = _json_or_none(match.group(0)) if match else None
+        return data if isinstance(data, dict) else {"error": "model did not return a JSON object",
+                                                    "raw": text[:300]}
+
+
+def _json_or_none(text: str):
+    try:
+        return json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return None
 
 
 RECORD_ID = re.compile(r"\b(?:AST|CUS|DLR|TE|RO|IN|Q|EN|CTR|OFF|BR)\d+[A-Z]?\b")

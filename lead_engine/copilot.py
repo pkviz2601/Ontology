@@ -9,6 +9,7 @@ import json
 import time
 from typing import Any
 
+from .ai import fenced
 from .engine import EngineRun
 from .llm import LLM
 
@@ -153,5 +154,12 @@ def ask(question: str, history: list[dict], run: EngineRun, llm: LLM, dealer_id:
                           "ms": int((time.perf_counter() - t1) * 1000), "chars": len(raw),
                           "ok": not (isinstance(result, dict) and "error" in result),
                           "preview": raw[:300]})
-            messages.append({"role": "tool", "tool_call_id": tc.id, "content": raw[:12000]})
+            # A tool result is mostly spreadsheet text - technician findings, inspection
+            # observations, customer names - and it goes back into an agentic loop, where the
+            # model picks its next tool call with this content already in front of it. It gets
+            # the same block treatment as any other untrusted text. The authorisation boundary
+            # does not depend on this working: CopilotTools re-checks the principal's dealer
+            # scope on every single call, so a coerced call is still refused.
+            messages.append({"role": "tool", "tool_call_id": tc.id,
+                             "content": fenced(raw[:12000], "tool_result")})
     return {"answer": "I could not finish within the tool-call limit; please narrow the question.", "tool_calls": trace}

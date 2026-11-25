@@ -348,12 +348,23 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
         else:
             st.caption("No customer is contacted until this lead is approved. Rejecting needs a reason, which feeds scoring review.")
         needs_am = "Account manager" in d.approvals_required
+        # The draft guard decides whether this wording may be approved at all, not just whether
+        # to show a warning. Approving binds the approval to this exact text, so approving text
+        # the guard rejects would record a price, an internal ID or an unbacked promise as
+        # reviewed and cleared. An empty box is a lead approved without a message, which is fine.
+        blocking = check_draft(draft_text, d, lc)["problems"] if (draft_text or "").strip() else []
+        if blocking:
+            st.error("This draft cannot be approved until it is fixed: " + "; ".join(blocking),
+                     icon=":material/block:")
         reason = st.text_input("Reason (required to reject, optional to approve)", key=f"reason-{opp}")
         b1, b2, _ = st.columns([1, 1, 4])
-        if b1.button("Approve", type="primary", key=f"ok-{opp}", icon=":material/check:"):
+        if b1.button("Approve", type="primary", key=f"ok-{opp}", icon=":material/check:",
+                     disabled=bool(blocking)):
             # A friendlier message than the store's. The store makes the same check again and is
             # the one that actually decides; this only saves a round trip.
-            if needs_am and not actor.is_account_manager:
+            if blocking:
+                st.error("The draft guard still rejects this wording.")
+            elif needs_am and not actor.is_account_manager:
                 st.error("Only the account manager can approve this lead (BR03).")
             else:
                 try:  # the store re-checks BR03 and that the lead is still open
