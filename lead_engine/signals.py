@@ -11,6 +11,20 @@ from .config import Config
 from .models import Cluster, Signal
 from .ontology import MachineContext
 
+
+def _text(value) -> str:
+    """A spreadsheet cell as a string. A blank cell arrives as NaN, and NaN has no `.lower()`.
+
+    Statuses are read back with `.lower()` and `.upper()` in scoring and in BR07/BR09, so one
+    empty Outcome cell used to abort the run for all forty machines.
+    """
+    try:
+        if value is None or pd.isna(value):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    return str(value)
+
 # Quote statuses that end the commercial thread: won, or being drafted right now.
 RESOLVED_QUOTE = ("ACCEPTED", "DRAFT")
 
@@ -35,11 +49,17 @@ def build_signals(ctx: MachineContext, cfg: Config) -> list[Signal]:
     tel = pd.DataFrame(ctx.telematics)
     if not tel.empty:
         for (day, code), g in tel.groupby(["event_date", "event_code"]):
-            first = g.iloc[0]
+            # Same-day events with the same code are counted once, but they are not necessarily
+            # identical. Taking row 0 meant the spreadsheet's row order decided the score - the
+            # same two rows gave 83 or 91 depending on which was listed first - and an Active
+            # alert could hide behind a Cleared one. The worst thing the machine reported that
+            # day is what the day is worth, so take the strongest, preferring Active.
+            first = g.assign(_active=g["event_status"].eq("Active")).sort_values(
+                ["severity_rank", "_active"], ascending=False, kind="stable").iloc[0]
             sigs.append(Signal(
                 signal_id=",".join(sorted(g["event_id"])), kind="TELEMATICS", asset_id=ctx.asset_id,
                 subsystem=first["subsystem"], date=day, severity=int(first["severity_rank"]),
-                status=first["event_status"],
+                status=_text(first["event_status"]),
                 summary=f"{first['event_description']} ({first['measured_value']} {first['unit']}), "
                         f"{first['severity']}, {first['event_status']}",
                 attrs={"occurrences": len(g), "severity_name": first["severity"]}))
@@ -51,7 +71,7 @@ def build_signals(ctx: MachineContext, cfg: Config) -> list[Signal]:
                            f"{r['customer_complaint']}: {r['technician_finding']}"
                            + (f"; declined ({r['decline_reason']})" if r["work_state"] == "DECLINED" else "")
                            + (f" (estimate {cfg.money}{r['estimated_amount']:,.0f})" if pd.notna(r["estimated_amount"]) and r["estimated_amount"] else ""),
-                           status=r["work_state"],
+                           status=_text(r["work_state"]),
                            attrs={"estimate": r["estimated_amount"], "close_date": r["close_date"]}))
 
     for r in ctx.inspections:
@@ -69,7 +89,7 @@ def build_signals(ctx: MachineContext, cfg: Config) -> list[Signal]:
         sigs.append(Signal(q["quote_id"], "QUOTE", ctx.asset_id, q["subsystem"], last,
                            f"{q['quote_type']} quote {cfg.money}{q['amount']:,.0f}, {q['status']}"
                            + (f" ({q['loss_reason']})" if pd.notna(q["loss_reason"]) else ""),
-                           status=q["status"].upper(),
+                           status=_text(q["status"]).upper(),
                            attrs={"amount": q["amount"], "loss_code": q["loss_code"],
                                   "days_since_followup": q["days_since_followup"],
                                   "is_valid": q["is_valid"], "last_follow_up": q["last_follow_up_date"]}))
@@ -77,7 +97,7 @@ def build_signals(ctx: MachineContext, cfg: Config) -> list[Signal]:
     for e in ctx.engagements:
         sigs.append(Signal(e["engagement_id"], "ENGAGEMENT", ctx.asset_id, _engagement_subsystem(e),
                            e["engagement_date"], f"{e['channel']}: {e['purpose']} - {e['outcome']}",
-                           status=e["outcome"]))
+                           status=_text(e["outcome"])))
 
     # State-based signal: maintenance due (BR09)
     date_due = a["next_service_due_date"] < as_of

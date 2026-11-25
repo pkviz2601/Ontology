@@ -52,7 +52,11 @@ def score_cluster(c: Cluster, cfg: Config, max_quote: float,
         amounts = [_money(q.attrs.get("amount")) for q in c.of_kind("QUOTE")]
         amounts += [_money(r.attrs.get("estimate")) for r in c.of_kind("REPAIR_ORDER")]
         biggest, ceiling = max(amounts, default=0.0), _money(max_quote)
-        val = round(biggest / ceiling * s["value_max"]) if ceiling and biggest else 0
+        # Capped at the factor's own maximum. The ceiling is the largest QUOTE in the book, but
+        # `amounts` also holds repair estimates, which were never part of that ceiling: one
+        # estimate above the biggest quote scored 103 out of 20 and took the total to 175/100,
+        # permanently pinning that lead to rank 1.
+        val = min(round(biggest / ceiling * s["value_max"]), s["value_max"]) if ceiling and biggest else 0
 
     recommendations = " ".join(str(x.attrs.get("recommendation", "")) for x in c.of_kind("INSPECTION")).lower()
     maint = c.of_kind("MAINTENANCE_DUE")

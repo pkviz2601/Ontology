@@ -5,6 +5,8 @@ through open-work, quote, strength, warranty and offer rules. The LLM never deci
 """
 from __future__ import annotations
 
+import pandas as pd
+
 from .config import Config
 from .models import Cluster, RuleResult
 from .ontology import MachineContext
@@ -137,6 +139,29 @@ def _decide_maintenance(c, ctx, cfg):
     if not md:
         return _result("NO_LEAD", rr, "No maintenance due")
     m = md[0]
+
+    # BR05 and BR06 apply here too. This branch used to skip both, so a General Service cluster
+    # was sold as a fresh visit even when the open repair or the draft quote covering it was
+    # inside that very cluster - the open repair appeared in the lead's own evidence list.
+    open_ids = sorted({s.signal_id for s in c.of_kind("REPAIR_ORDER") if s.status == "OPEN"}
+                      | {r["repair_order_id"] for r in ctx.repair_orders
+                         if r["work_state"] == "OPEN" and r["subsystem"] == c.subsystem
+                         and not r["is_baseline"]})
+    if open_ids:
+        rr.append(RuleResult("BR05", "SUPPRESS", "In Progress repair already covers this service", open_ids))
+        return _result("ATTACH_TO_REPAIR", rr, f"Attach evidence to open repair {open_ids[0]}")
+    quotes = c.of_kind("QUOTE")
+    if any(q.status == "DRAFT" for q in quotes):
+        rr.append(RuleResult("BR06", "SUPPRESS", "Dealer is preparing a quote (Draft)"))
+        return _result("BEING_WORKED", rr, "Draft quote in progress")
+    worked = [q for q in quotes if q.status == "OPEN"
+              and q.attrs["days_since_followup"] <= cfg.window("quote_followup")]
+    if worked:
+        rr.append(RuleResult("BR06", "SUPPRESS",
+                             f"Open quote followed up within {cfg.window('quote_followup')} days",
+                             [q.signal_id for q in worked]))
+        return _result("BEING_WORKED", rr, "Quote already being worked")
+
     for e in c.of_kind("ENGAGEMENT"):
         if "call back" in e.status.lower() and (cfg.as_of - e.date).days < cfg.window("callback_default"):
             rr.append(RuleResult("BR09", "DEFER", f"Customer asked for later contact ({e.signal_id})", [e.signal_id]))
@@ -195,7 +220,12 @@ def _decide_fault(c, ctx, cfg):
     reengage = False
     declined = [q for q in quotes if q.status == "DECLINED"]
     if declined and not open_q:
-        last = max(q.attrs["last_follow_up"] for q in declined)
+        # A blank Last Follow-up Date made `last` NaT, and every comparison against NaT is
+        # False: no evidence counted as new, the age test failed too, and the rule suppressed a
+        # live lead while its own trace listed four newer records as evidence. Fall back to the
+        # quote's own date, which the signal already carries.
+        dated = [q.attrs["last_follow_up"] for q in declined if pd.notna(q.attrs["last_follow_up"])]
+        last = max(dated) if dated else max(q.date for q in declined)
         new_ev = [s for s in active + findings if s.date > last]
         budget = any(q.attrs["loss_code"] == "BUDGET" for q in declined)
         if budget:

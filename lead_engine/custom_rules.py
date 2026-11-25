@@ -96,10 +96,13 @@ def apply_custom_rules(ctx: MachineContext, rules: list[dict[str, Any]]) -> tupl
             continue
         if hit:
             results.append(RuleResult(str(r["id"]), r["action"], str(r.get("reason", "")).strip()))
+            # SUPPRESS outranks REVIEW whichever order the rows happen to be in. `outcome or`
+            # could not overwrite an earlier REVIEW, so dragging a row in the rule editor
+            # decided whether a machine was suppressed or merely flagged.
             if r["action"] == "SUPPRESS":
-                outcome = outcome or "SUPPRESSED"
-            elif r["action"] == "REVIEW" and outcome != "SUPPRESSED":
-                outcome = outcome or "REVIEW"
+                outcome = "SUPPRESSED"
+            elif r["action"] == "REVIEW" and outcome is None:
+                outcome = "REVIEW"
         else:
             results.append(RuleResult(str(r["id"]), "PASS", f"{r.get('name') or r['id']}: not triggered"))
     return outcome, results

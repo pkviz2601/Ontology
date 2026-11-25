@@ -111,7 +111,11 @@ def load_dataset(cfg: Config, raw: dict[str, pd.DataFrame] | None = None) -> Dat
     meter = tel[tel["event_code"] == "HOURS"][["event_id", "asset_id", "event_date", "measured_value"]]
     meter = meter.rename(columns={"event_date": "reading_date", "measured_value": "hours"})
     tel = tel[tel["event_code"] != "HOURS"].copy()
-    tel["severity_rank"] = tel["severity"].map(SEVERITY_RANK)
+    # An unrecognised severity label - wrong case, a typo, a trailing space - used to map to NaN
+    # and then raise inside int(), so one bad cell killed the whole run. Unknown now means "no
+    # severity", and run_dq_checks reports it as the data problem it is.
+    tel["severity_rank"] = (tel["severity"].astype(str).str.strip().str.title()
+                            .map(SEVERITY_RANK).fillna(0).astype(int))
     tel["subsystem"] = tel["subsystem"].map(canon_subsystem)
 
     ro = as_dates(snake(raw["Repair Orders"]), "open_date", "close_date")
@@ -128,6 +132,12 @@ def load_dataset(cfg: Config, raw: dict[str, pd.DataFrame] | None = None) -> Dat
 
     quotes = as_dates(snake(raw["Quotations"]).rename(columns={"decline_loss_reason": "loss_reason"}),
                       "created_date", "valid_until", "last_follow_up_date")
+    # Quotes were the one evidence sheet whose subsystem was left as written. Telematics,
+    # repair orders and inspections are all canonicalised, so a quote filed under "General"
+    # formed an orphan cluster of its own and never met the evidence it belonged with - BR05,
+    # BR06 and BR07 all match on subsystem. The shipped workbook happens not to use that label
+    # in this sheet, which is exactly why nothing caught it.
+    quotes["subsystem"] = quotes["subsystem"].map(canon_subsystem)
     quotes["loss_code"] = quotes["loss_reason"].map(REASON_MAP)
     quotes["days_since_followup"] = (as_of - quotes["last_follow_up_date"]).dt.days
     quotes["is_valid"] = quotes["valid_until"] >= as_of
@@ -161,6 +171,11 @@ def run_dq_checks(ds: Dataset) -> None:
                      ("inspection", ds.inspections), ("quote", ds.quotes), ("engagement", ds.engagements)]:
         for rid in df.loc[~df["asset_id"].isin(a.index), df.columns[0]]:
             ds.log("ERROR", name, rid, "Asset not in asset master")
+
+    unknown = ds.telematics[~ds.telematics["severity"].astype(str).str.strip().str.title()
+                            .isin(SEVERITY_RANK)]
+    for rid in unknown["event_id"]:
+        ds.log("ERROR", "telematics", rid, "Severity label not recognised; scored as no severity")
 
     for _, c in ds.contracts.iterrows():
         if c["status_calc"] != c["contract_status"]:

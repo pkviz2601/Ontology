@@ -11,9 +11,9 @@ import pandas as pd
 from .config import Config, load_config
 from .custom_rules import apply_custom_rules
 from .ingest import Dataset, load_dataset
-from .models import OUTCOME_PRIORITY, Decision, MachineResult, RuleResult, Signal
+from .models import OUTCOME_PRIORITY, Decision, MachineResult, Signal
 from .ontology import Ontology
-from .rules import contract_eligible, decide_cluster, known_open_condition, machine_gates
+from .rules import contract_eligible, decide_cluster, machine_gates
 from .scoring import score_cluster
 from .explain import explain
 from .signals import build_signals, correlate
@@ -87,14 +87,17 @@ def evaluate_machine(asset_id: str, ont: Ontology, cfg: Config, extra_signals=No
 
     decisions: list[Decision] = []
     secondary: list[str] = []
+    nth: dict[str, int] = {}   # clusters seen so far on each subsystem, to keep opportunity IDs unique
     for c in clusters:
         res = decide_cluster(c, ctx, cfg, clusters)
         if res["offer_note"].startswith("SECONDARY:"):
             secondary.append(res["offer_note"].split(":", 1)[1])
+        seq = nth.get(c.subsystem, 0)
+        nth[c.subsystem] = seq + 1
         d = Decision(asset_id=asset_id, subsystem=c.subsystem, outcome=res["outcome"],
                      offer_id=res["offer_id"], offer_note=res["offer_note"], signal_ids=c.ids,
                      rule_results=machine_rr + res["rule_results"], reason=res["reason"],
-                     urgent=res["urgent"], **base)
+                     urgent=res["urgent"], seq=seq, **base)
         if d.outcome == "LEAD":
             # Scoring owns the final urgency verdict: it sees the inspection wording, the overdue
             # service hours and the contract window that the cluster rules do not look at. Taking

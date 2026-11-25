@@ -85,10 +85,16 @@ class Decision:
     approvals_required: list[str] = field(default_factory=list)
     explanation: str = ""
     reason: str = ""
+    # Which cluster this is on that subsystem. BR04 deliberately splits evidence more than the
+    # consolidation window apart into separate clusters, and each one becomes its own Decision,
+    # so asset + subsystem alone is not a unique name. The store keys on opportunity_id, so two
+    # clusters sharing an ID meant one was silently overwritten and could never be approved.
+    seq: int = 0
 
     @property
     def opportunity_id(self) -> str:
-        return f"OPP-{self.asset_id}-{self.subsystem.replace(' ', '')}"
+        base = f"OPP-{self.asset_id}-{self.subsystem.replace(' ', '')}"
+        return base if not self.seq else f"{base}-{self.seq + 1}"
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

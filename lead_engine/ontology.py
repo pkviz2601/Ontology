@@ -113,9 +113,9 @@ class Ontology:
             asset=self.node(asset_id),
             customer=self.node(cust_id),
             dealer=self.node(self.neighbours(asset_id, "SERVICED_BY")[0]),
-            consent=self.node(self.neighbours(cust_id, "HAS")[0]),
+            consent=self._consent_of(cust_id),
             warranty=self.node(f"WTY-{asset_id}"),
-            contract=self.node(contract_ids[0]) if contract_ids else None,
+            contract=self._primary_contract(contract_ids),
             telematics=linked("RAISED"),
             meter_readings=linked("REPORTED"),
             repair_orders=linked("HAD_REPAIR"),
@@ -123,6 +123,29 @@ class Ontology:
             quotes=linked("HAS_QUOTE"),
             engagements=linked("ABOUT"),
         )
+
+    # A customer with no Contact Consent row is not permission to contact them. BR03 reads this
+    # dict, and an unrecognised restriction fails closed to a review task; a missing row used to
+    # raise IndexError and take the whole batch down with it.
+    NO_CONSENT_RECORD = {"restriction": "UNKNOWN", "notes": "No contact-consent record on file",
+                         "primary_contact": "", "email_ok": False, "phone_ok": False}
+
+    def _consent_of(self, customer_id: str) -> dict[str, Any]:
+        ids = self.neighbours(customer_id, "HAS")
+        return self.node(ids[0]) if ids else {**self.NO_CONSENT_RECORD, "customer_id": customer_id}
+
+    def _primary_contract(self, contract_ids: list[str]) -> dict[str, Any] | None:
+        """The contract that governs this machine: the one running latest.
+
+        A machine normally has history - last year's contract and this year's. Taking the first
+        row let sheet order decide which contract BR10 and BR12 saw, so filing an old expired
+        contract above the live one deleted the renewal lead altogether, and the mirror case
+        re-offered a contract to a customer who already had one.
+        """
+        rows = [self.node(c) for c in contract_ids]
+        if not rows:
+            return None
+        return max(rows, key=lambda r: (pd.notna(r["contract_end"]), r["contract_end"]))
 
     def customer_dealer(self, customer_id: str) -> str:
         return self.neighbours(customer_id, "SERVED_BY")[0]
