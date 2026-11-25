@@ -121,15 +121,35 @@ def current_principal(role: str, dealer_id: str | None) -> Principal:
     Behind Streamlit's own authentication the identity is real and `authenticated` is True. With
     no login configured this is an openly-marked demo identity, and `storage.require_authenticated`
     in config.yaml is what stops a real deployment from quietly accepting it.
+
+    The role and the dealer are an authorisation decision, not a preference: BR03 turns on the
+    role, and the dealer decides what a principal may approve at all. Under real sign-in they
+    come from the identity provider's claims. The sidebar's two boxes are the demo's way of
+    standing in for an identity provider, and they are honoured ONLY when there is no sign-in -
+    otherwise a signed-in person could promote themselves to account manager from a dropdown and
+    the resulting approval would be stamped `authenticated`.
     """
     try:
         who = st.user
         if getattr(who, "is_logged_in", False):
             name = getattr(who, "email", None) or getattr(who, "name", None) or "signed-in user"
-            return Principal(str(name), role, dealer_id, True, "dashboard")
+            claimed_role = _claim(who, "role") or ""
+            claimed_dealer = _claim(who, "dealer") or _claim(who, "dealer_id")
+            return Principal(str(name), claimed_role, claimed_dealer, True, "dashboard")
     except Exception:  # st.user is unavailable when no authentication is configured
         pass
     return Principal.demo(st.session_state.get("demo_user", "Ravi"), role, dealer_id, "dashboard")
+
+
+def _claim(user, name: str):
+    """One claim from the signed-in identity, however the provider spells it back."""
+    value = getattr(user, name, None)
+    if value is None and hasattr(user, "get"):
+        try:
+            value = user.get(name)
+        except Exception:
+            value = None
+    return str(value).strip() if value not in (None, "") else None
 
 
 # ------------------------------------------------------------------ sidebar
@@ -229,8 +249,13 @@ def build_context() -> dict:
     user = st.sidebar.text_input("Your name", "Ravi", key="demo_user")
     role = st.sidebar.selectbox("Your role", list(ROLES[:2]),
                                 help="Account Manager is the role BR03 requires for an "
-                                     "Account-Manager-Only customer.")
+                                     "Account-Manager-Only customer. Behind real sign-in this box "
+                                     "is ignored: the role comes from the identity provider.")
     principal = current_principal(role, dealer_id)
+    if principal.authenticated and principal.role != role:
+        st.sidebar.info(f"Signed in as **{principal.describe()}**. The role and dealer above are "
+                        "the demo's stand-in for an identity provider and are not used here.",
+                        icon=":material/verified_user:")
 
     st.sidebar.divider()
     with st.sidebar.expander("Live data", icon=":material/sync:"):

@@ -35,7 +35,7 @@ pip install -r requirements.txt
 | --- | --- |
 | `python run_pipeline.py` | Evaluates all 40 machines; writes `outputs/leads.csv`, `machine_decisions.csv`, `dq_log.csv`, `lead_explanations.md` |
 | `python run_pipeline.py --fast-lane AST013 --subsystem Hydraulics` | Injects a simulated Critical alert; the new urgent lead is pinned to the top |
-| `python -m pytest -q` | 219 tests: all 40 expected outcomes, every rule, scores, workflow, guards, evaluation, the GPT-4o layer (fake client), every demo scenario, and every dashboard page rendered through Streamlit's own harness |
+| `python -m pytest -q` | 221 tests: all 40 expected outcomes, every rule, scores, workflow, guards, evaluation, the GPT-4o layer (fake client), every demo scenario, and every dashboard page rendered through Streamlit's own harness |
 | `streamlit run app.py` | Dealer dashboard: queue, explanations, GPT-4o rewrite/draft/critic/review, copilot chat, approve/reject, outcomes, and a Live Demo page |
 | `python -m lead_engine.workflow AST001` | LangGraph run for one machine: pauses for human approval, then resumes |
 | `python -m lead_engine.voice_copilot DLR01` | Dealer copilot (text mode; plug in speech-to-text and text-to-speech) |

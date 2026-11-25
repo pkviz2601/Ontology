@@ -81,7 +81,7 @@ def render(ctx: dict) -> None:
     view = df if pick == "All" else df[df["Layer"] == pick]
     st.dataframe(view, hide_index=True, column_config={"Responsibility": st.column_config.TextColumn(width="large"),
                                                        "Lines": st.column_config.NumberColumn(width="small")})
-    st.caption(f"{len(df)} source files, {int(df['Lines'].sum()):,} lines (read from disk). 219 automated tests cover the engine, rules, scoring, workflow and AI guards.")
+    st.caption(f"{len(df)} source files, {int(df['Lines'].sum()):,} lines (read from disk). 221 automated tests cover the engine, rules, scoring, workflow and AI guards.")
 
     st.markdown("#### Key design decisions")
     st.table(pd.DataFrame([
@@ -115,7 +115,7 @@ def render(ctx: dict) -> None:
         ("Fast lane", "`python run_pipeline.py --fast-lane AST013 --subsystem Hydraulics`", "Injects a Critical alert; pinned first"),
         ("Workflow", "`python -m lead_engine.workflow AST001`", "Pauses for approval, then resumes"),
         ("Tool server", "`python -m lead_engine.mcp_server`", "MCP over stdio"),
-        ("Tests", "`python -m pytest -q`", "219 tests, no network needed"),
+        ("Tests", "`python -m pytest -q`", "221 tests, no network needed"),
     ], columns=["Mode", "Command", "What it does"]))
 
     st.markdown("#### Scaling path")

@@ -487,3 +487,42 @@ def test_an_approval_payload_is_still_json(engine_run, tmp_path):
     store.save_decisions(engine_run.decisions, "2026-11-03", full_run=True)
     row = store.table("decisions")[0]
     assert json.loads(row["payload"])["opportunity_id"] == row["opportunity_id"]
+
+
+# ================================================================== who is acting
+def test_a_signed_in_person_cannot_pick_their_own_role_from_the_sidebar(monkeypatch):
+    """The role turns BR03 on and the dealer decides what may be approved at all.
+
+    Under real sign-in both come from the identity provider's claims. Taking them from two
+    sidebar widgets meant a signed-in person could promote themselves to account manager from a
+    dropdown - and the approval would be recorded as authenticated.
+    """
+    from ui import runtime
+
+    class SignedIn:
+        is_logged_in = True
+        email = "r.sharma@example.com"
+        role = "Service Sales Lead"
+        dealer = "DLR01"
+
+    monkeypatch.setattr(runtime.st, "user", SignedIn(), raising=False)
+    who = runtime.current_principal("Account Manager", "DLR04")
+    assert who.authenticated
+    assert who.user_id == "r.sharma@example.com"
+    assert who.role == "Service Sales Lead", "the sidebar's role was used instead of the claim"
+    assert who.dealer_id == "DLR01", "the sidebar's dealer was used instead of the claim"
+    assert not who.is_account_manager
+
+
+def test_without_sign_in_the_demo_identity_is_openly_unauthenticated(monkeypatch):
+    from ui import runtime
+
+    class SignedOut:
+        is_logged_in = False
+
+    monkeypatch.setattr(runtime.st, "user", SignedOut(), raising=False)
+    monkeypatch.setattr(runtime.st, "session_state", {}, raising=False)
+    who = runtime.current_principal("Account Manager", "DLR04")
+    assert not who.authenticated
+    assert who.role == "Account Manager" and who.dealer_id == "DLR04"
+    assert "UNAUTHENTICATED" in who.describe()

@@ -3,8 +3,10 @@ from ui import agents_content as ac
 
 
 def test_counts_match_the_roster_and_the_code():
+    """`c["components"] == len(ac.AGENTS)` alone is a tautology - counts() returns that length."""
     c = ac.counts()
-    assert c["components"] == len(ac.AGENTS) == 15
+    assert len(ac.AGENTS) == 15
+    assert c["components"] == 15
     assert c["llm_powered"] == 5 and c["llm_agents"] == 1 and c["llm_skills"] == 4
     assert c["mcp_tools"] == 6 and c["copilot_tools"] == 5 and c["workflow_nodes"] == 5
 

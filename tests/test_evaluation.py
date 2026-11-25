@@ -1,4 +1,5 @@
 """Evaluation, usage tracking and cost: the numbers the business page shows must be right."""
+import pytest
 from types import SimpleNamespace as NS
 
 from lead_engine import evaluation as ev
@@ -23,8 +24,12 @@ def test_guard_selftest_catches_every_bad_case(engine_run):
 
 
 def test_sensitivity_shape_and_range(engine_run):
+    """`between(-1, 1)` is guaranteed for any correlation, so it tests nothing on its own."""
     df = ev.sensitivity(engine_run.leads, engine_run.cfg)
-    assert len(df) == 10 and df["Rank correlation"].between(-1, 1).all()
+    assert len(df) == 10
+    assert df["Rank correlation"].notna().all(), df
+    # Nudging one weight must not reshuffle the board: these are small perturbations.
+    assert (df["Rank correlation"] > 0.5).all(), df
 
 
 def test_cost_formula():
@@ -78,8 +83,11 @@ def test_broken_sink_never_breaks_a_user_action(engine_run):
 
 
 def test_pricing_is_configured(engine_run):
+    """Asserting two config literals are positive runs no code; price a real call instead."""
     pr = engine_run.cfg.llm["pricing"]
     assert pr["input_per_million_tokens"] > 0 and pr["output_per_million_tokens"] > 0
+    cost = ev.cost(1_000_000, 1_000_000, pr)
+    assert cost == pytest.approx(pr["input_per_million_tokens"] + pr["output_per_million_tokens"])
 
 
 def test_live_eval_runs_with_a_fake_model_and_records_cost(engine_run):

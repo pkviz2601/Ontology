@@ -46,7 +46,7 @@ def about_architecture(r, store) -> str:
             {"Mode": "Fast lane", "Command": "python run_pipeline.py --fast-lane AST013 --subsystem Hydraulics", "What it does": "Injects a Critical alert; pinned first"},
             {"Mode": "Workflow", "Command": "python -m lead_engine.workflow AST001", "What it does": "Pauses for approval, then resumes"},
             {"Mode": "Tool server", "Command": "python -m lead_engine.mcp_server", "What it does": "MCP over stdio"},
-            {"Mode": "Tests", "Command": "python -m pytest -q", "What it does": "219 tests, no network needed"},
+            {"Mode": "Tests", "Command": "python -m pytest -q", "What it does": "221 tests, no network needed"},
             {"Mode": "HTML report", "Command": "python export_report.py", "What it does": "This file"}])
         + "<h3>Scaling path</h3><p>Prototype to production keeps the same engine: replace Excel with the real source systems in <code>ingest.py</code>, SQLite with Postgres in "
         "<code>store.py</code>, the in-memory LangGraph checkpointer with a persistent one, add sign-in so approver identity and role come from the identity provider, "
