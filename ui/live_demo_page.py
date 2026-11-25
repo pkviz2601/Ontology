@@ -15,6 +15,7 @@ from lead_engine.config import load_config
 from lead_engine.engine import run
 from lead_engine.source import SourceError
 
+from . import runtime
 from .machines_view import LABEL
 
 SUBSYSTEMS = ["Hydraulics", "Cooling", "Engine", "Electrical", "Powertrain", "Brakes", "Tires", "Attachment"]
@@ -112,7 +113,7 @@ def render(ctx: dict) -> None:
                 head.code(scenario.summary, language=None)
                 if act.button("Apply", key=f"sc-{scenario.key}", width="stretch", icon=":material/play_arrow:"):
                     try:
-                        new = sc.apply(scenario, cfg)
+                        new = sc.apply(scenario, cfg, runtime.session_dir(cfg, "scenarios"))
                     except (SourceError, OSError) as exc:
                         st.error(str(exc))
                     else:

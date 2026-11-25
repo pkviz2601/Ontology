@@ -51,15 +51,19 @@ class Config:
     def data_signature(self) -> str:
         """Everything a run depends on besides the as-of date, as one short string.
 
-        A cache keyed on this re-runs the engine exactly when the workbook or the edited rules
-        change, and not otherwise. It is two stat() calls, so it is safe on every page render.
+        A cache keyed on this re-runs the engine exactly when the workbook, the edited rules or
+        config.yaml change, and not otherwise. It is three stat() calls, so it is safe on every
+        page render. config.yaml belongs here because `load_config` re-reads it every time: edit
+        a scoring weight or a rule window and the run on screen must stop being the old one.
         """
-        rules = rules_file()
-        try:
-            st = rules.stat() if rules and rules.exists() else None
-        except OSError:
-            st = None
-        return f"{self.source.signature()}|{f'{st.st_mtime_ns}-{st.st_size}' if st else 'none'}"
+        parts = [self.source.signature()]
+        for path in (rules_file(), PROJECT_ROOT / "config.yaml"):
+            try:
+                st = path.stat() if path and path.exists() else None
+            except OSError:
+                st = None
+            parts.append(f"{st.st_mtime_ns}-{st.st_size}" if st else "none")
+        return "|".join(parts)
 
     def window(self, name: str) -> int:
         return int(self.raw["windows"][name])

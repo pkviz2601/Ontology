@@ -18,7 +18,9 @@ injection never changes what another person sees.
 """
 from __future__ import annotations
 
+import uuid
 from dataclasses import replace
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -30,6 +32,7 @@ from lead_engine.llm import LLM
 from lead_engine.principal import ROLES, Principal
 from lead_engine.store import Store
 
+SESSION_KEY = "session_token"       # this browser session's private name for the files it writes
 SOURCE_KEY = "data_file_override"   # path of an uploaded / scenario workbook, for this session
 INJECTED_KEY = "injected_signals"   # {asset_id: [Signal, ...]} added by the Live Demo page
 WATCH_KEY = "watch_seconds"         # auto-refresh interval in seconds, 0 = off
@@ -37,9 +40,34 @@ STAMP_KEY = "seen_data_stamp"       # the fingerprint this session last rendered
 
 
 # ------------------------------------------------------------------ configuration and caching
+def session_token() -> str:
+    """A private name for this browser session, used for the files it writes.
+
+    Uploads and scenario copies used to be written to one shared name per file name or scenario
+    key, in a directory shared by the whole process. Two people demonstrating at once silently
+    handed each other their workbooks - and with them another dealer's customer data.
+    """
+    token = st.session_state.get(SESSION_KEY)
+    if not token:
+        token = uuid.uuid4().hex[:8]
+        st.session_state[SESSION_KEY] = token
+    return token
+
+
+def session_dir(cfg, kind: str) -> Path:
+    """Where this session may write a workbook of the given kind."""
+    return cfg.work_dir / kind / session_token()
+
+
 def current_config(as_of: str):
     """Config for this session: the shipped workbook unless this session chose another one."""
     override = st.session_state.get(SOURCE_KEY)
+    if override and not Path(override).is_file():
+        # The chosen workbook is gone - cleaned up, or on a machine that has since restarted.
+        # Forget it here rather than raise, because the control that would clear it lives in a
+        # sidebar that is rendered after the run and so would never appear.
+        st.session_state.pop(SOURCE_KEY, None)
+        override = None
     return load_config(as_of_date=as_of, **({"data_file": override} if override else {}))
 
 
@@ -48,10 +76,17 @@ def current_config(as_of: str):
 # resident for the life of the server process.
 @st.cache_resource(max_entries=4, show_spinner="Reading the workbook and running the rules...")
 def get_base_run(as_of: str, data_file: str, stamp: str):
-    """One engine run per (as-of date, workbook, workbook contents). `stamp` is the invalidator."""
+    """One engine run per (as-of date, workbook, workbook contents). `stamp` is the invalidator.
+
+    The Store is given the same identity as its cache key. Every run writes the whole decisions
+    table, so without a scope the four live cache entries - two as-of dates, a scenario workbook,
+    two sessions - each deleted the others' rows, and whichever one you were looking at could
+    approve nothing: its leads were no longer in the table the store checked against.
+    """
     cfg = current_config(as_of)
     r = run(cfg)
-    store = Store(cfg.sqlite_path, as_of=as_of, require_authenticated=cfg.require_authenticated)
+    store = Store(cfg.sqlite_path, as_of=as_of, require_authenticated=cfg.require_authenticated,
+                  scope=f"{as_of}|{stamp}")
     store.save_decisions(r.decisions, as_of, full_run=True)
     return r, store
 
@@ -113,11 +148,12 @@ def _live_data_panel(cfg, reload) -> None:
     st.session_state[WATCH_KEY] = 3 if watch else 0
 
     up = st.file_uploader("Use a different workbook", type=["xlsx", "xlsm"],
-                          help="Must contain the same 12 sheets. Saved next to the database; the shipped "
-                               "workbook is never overwritten.")
+                          help="Must contain the same 12 sheets. Saved in this session's own folder "
+                               "next to the database; neither the shipped workbook nor anyone else's "
+                               "session is touched.")
     if up is not None and st.button("Load this workbook", width="stretch", icon=":material/upload_file:"):
         try:
-            new = src.save_upload(up.getvalue(), up.name, cfg.work_dir / "uploads")
+            new = src.save_upload(up.getvalue(), up.name, session_dir(cfg, "uploads"))
             problem = src.check(new)
         except (OSError, src.SourceError) as exc:
             st.error(str(exc))
@@ -171,7 +207,18 @@ def build_context() -> dict:
 
     cfg = current_config(as_of)
     stamp = cfg.data_signature()
-    base, store = get_base_run(as_of, str(cfg.data_file), stamp)
+    try:
+        base, store = get_base_run(as_of, str(cfg.data_file), stamp)
+    except src.SourceError as exc:
+        # An unreadable chosen workbook must not lock the session out of the app. The run happens
+        # before the sidebar exists, so the "Back to the shipped workbook" button would never be
+        # drawn: fall back here, say so, and carry on with the workbook that is always there.
+        if not st.session_state.pop(SOURCE_KEY, None):
+            raise
+        st.sidebar.error(f"{exc} Falling back to the shipped workbook.", icon=":material/error:")
+        cfg = current_config(as_of)
+        stamp = cfg.data_signature()
+        base, store = get_base_run(as_of, str(cfg.data_file), stamp)
     r = session_run(base)
     llm = get_llm(as_of, stamp)
     llm.usage_sink = store.log_usage  # every GPT-4o call is recorded for the cost page

@@ -29,7 +29,13 @@ def _token(r) -> str:
     different runs could collide, and an in-place change (the fast lane) left it identical. The
     data fingerprint plus the resolved config covers every input the engine actually reads.
     """
-    return f"{r.cfg.data_signature()}-{json.dumps(r.cfg.raw, sort_keys=True, default=str)}-{sorted(r.injected)}"
+    # The injected signals themselves, not just which machines they landed on. `sorted(r.injected)`
+    # sorts a dict, so it yields the asset ids alone: a second alert on the same machine, or two
+    # sessions injecting different alerts on one machine, produced an identical token and the page
+    # kept showing the pre-injection answer.
+    injected = sorted((asset, s.signal_id, s.subsystem, s.severity, str(s.date))
+                      for asset, sigs in r.injected.items() for s in sigs)
+    return f"{r.cfg.data_signature()}-{json.dumps(r.cfg.raw, sort_keys=True, default=str)}-{injected}"
 
 
 @st.cache_data(show_spinner="Comparing engine outcomes with the benchmark...")

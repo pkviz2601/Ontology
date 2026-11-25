@@ -57,9 +57,13 @@ class Source:
     def signature(self) -> str:
         """Cheap fingerprint of the bytes behind this source.
 
-        Modification time and size, not a content hash: a stat() is microseconds and a hash of a
-        workbook is milliseconds, and this is read on every single page render. The pair changes
-        on any realistic edit (Excel rewrites the whole file on save).
+        Modification time in nanoseconds and size, not a content hash: a stat() is microseconds
+        and hashing a workbook is milliseconds, and this is read on every page render.
+
+        It detects a change, it does not prove sameness. Two writes of the same size inside the
+        same filesystem timestamp tick collide, which a person saving in Excel will never
+        manage but a program rewriting the same path can. Scenario and upload copies are
+        therefore written per session rather than to one shared name.
         """
         try:
             st = self.path.stat()

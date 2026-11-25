@@ -46,10 +46,16 @@ OUTCOMES_COLS = ("opportunity_id", "disposition", "reason", "value",
 
 APPEND_ONLY = {"approvals": (APPROVALS_DDL, APPROVALS_COLS), "outcomes": (OUTCOMES_DDL, OUTCOMES_COLS)}
 
+# `decisions` is not an audit trail - it is the current picture of one run, rewritten whenever
+# that run is recomputed. Several runs exist at once (two as-of dates, a scenario workbook, two
+# browser sessions), and they are different worlds: the same opportunity_id means a different
+# lead in each. `scope` names the world, so one run can prune its own stale rows without
+# deleting another's, and BR03 is enforced against the payload of the run being approved.
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS decisions (
-  opportunity_id TEXT PRIMARY KEY, asset_id TEXT, subsystem TEXT, outcome TEXT, dealer_id TEXT,
-  offer_id TEXT, score INTEGER, band TEXT, urgent INTEGER, as_of TEXT, payload TEXT);
+  scope TEXT NOT NULL DEFAULT '', opportunity_id TEXT NOT NULL, asset_id TEXT, subsystem TEXT,
+  outcome TEXT, dealer_id TEXT, offer_id TEXT, score INTEGER, band TEXT, urgent INTEGER,
+  as_of TEXT, payload TEXT, PRIMARY KEY (scope, opportunity_id));
 {APPROVALS_DDL};
 CREATE INDEX IF NOT EXISTS ix_approvals_opp ON approvals (opportunity_id, id);
 {OUTCOMES_DDL};
@@ -98,13 +104,16 @@ def _check_money(value: float) -> float:
 class Store:
     """SQLite persistence. Safe to share between threads: each thread gets its own connection."""
 
-    def __init__(self, path: str | Path, as_of: str | None = None, require_authenticated: bool = False):
+    def __init__(self, path: str | Path, as_of: str | None = None, require_authenticated: bool = False,
+                 scope: str = ""):
         self.path = str(path)
         self.as_of = as_of
         self.require_authenticated = require_authenticated
+        self.scope = scope
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
         self._migrate_append_only()
+        self._migrate_decision_scope()
         self.con.executescript(SCHEMA)
 
     # ------------------------------------------------------------------ connection
@@ -115,8 +124,12 @@ class Store:
         if c is None:
             c = sqlite3.connect(self.path, check_same_thread=False, timeout=30.0, isolation_level=None)
             c.row_factory = sqlite3.Row
+            # busy_timeout FIRST. Switching a database to WAL needs an exclusive lock, so on a
+            # database not yet in WAL - a fresh deployment, or one created by another tool - the
+            # WAL pragma is itself the statement most likely to meet another writer, and with the
+            # default zero timeout it raised "database is locked" instead of waiting for it.
+            c.execute("PRAGMA busy_timeout=30000")  # wait rather than raise when a write is in flight
             c.execute("PRAGMA journal_mode=WAL")    # concurrent readers alongside one writer
-            c.execute("PRAGMA busy_timeout=30000")  # wait rather than raise when another write is in flight
             c.execute("PRAGMA foreign_keys=ON")
             self._local.con = c
         return c
@@ -147,11 +160,30 @@ class Store:
             con.execute(ddl)
             if shared:
                 joined = ", ".join(shared)
+                # A legacy table could hold a NULL opportunity_id - SQLite does not imply NOT
+                # NULL on a TEXT primary key - and the new DDL does declare NOT NULL, so the
+                # copy failed and every later Store() failed the same way, with no in-app
+                # remedy. An audit row with a missing subject is still an audit row: it is
+                # carried over under a visible placeholder rather than dropped or refused.
+                select = ", ".join(f"COALESCE({c}, '(unknown)')" if c == "opportunity_id" else c
+                                   for c in shared)
                 con.execute(  # noqa: S608 (column names come from our own constants)
-                    f"INSERT INTO {name} ({joined}) SELECT {joined} FROM {name}_legacy ORDER BY rowid")
+                    f"INSERT INTO {name} ({joined}) SELECT {select} FROM {name}_legacy ORDER BY rowid")
             con.execute(f"DROP TABLE {name}_legacy")  # noqa: S608
             con.execute("COMMIT")
         self._add_missing_columns()
+
+    def _migrate_decision_scope(self) -> None:
+        """Give an older `decisions` table its scope column.
+
+        Unlike approvals and outcomes, this table is derived: every run rewrites it in full, so
+        the honest migration of a pre-scope table is to drop it and let the next run refill it.
+        Nothing is lost that the engine cannot recompute, and the audit trail is in other tables.
+        """
+        con = self.con
+        existing = {r["name"] for r in con.execute("PRAGMA table_info(decisions)")}
+        if existing and "scope" not in existing:
+            con.execute("DROP TABLE decisions")
 
     def _add_missing_columns(self) -> None:
         """Add columns introduced after a database was first created.
@@ -176,8 +208,8 @@ class Store:
 
     def _open_lead(self, con: sqlite3.Connection, opportunity_id: str) -> sqlite3.Row:
         """The decision row, if it is an open lead from the run this Store belongs to."""
-        row = con.execute("SELECT outcome, payload, as_of FROM decisions WHERE opportunity_id=?",
-                          (opportunity_id,)).fetchone()
+        row = con.execute("SELECT outcome, payload, as_of FROM decisions WHERE scope=? AND opportunity_id=?",
+                          (self.scope, opportunity_id)).fetchone()
         if not row or row["outcome"] != "LEAD":
             raise ValueError(f"{opportunity_id} is not an open lead")
         if self.as_of is not None and row["as_of"] != self.as_of:
@@ -198,17 +230,22 @@ class Store:
         Approvals and outcomes are never touched. They are the audit trail: a decision row can
         stop existing, but the record that somebody approved it must not.
         """
-        rows = [(d.opportunity_id, d.asset_id, d.subsystem, d.outcome, d.dealer_id, d.offer_id, d.score,
-                 d.band, int(d.urgent), as_of, json.dumps(d.to_dict(), default=str)) for d in decisions]
+        rows = [(self.scope, d.opportunity_id, d.asset_id, d.subsystem, d.outcome, d.dealer_id, d.offer_id,
+                 d.score, d.band, int(d.urgent), as_of, json.dumps(d.to_dict(), default=str))
+                for d in decisions]
         keep = {d.opportunity_id for d in decisions}
 
         def body(con: sqlite3.Connection) -> None:
-            con.executemany("INSERT OR REPLACE INTO decisions VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+            con.executemany("INSERT OR REPLACE INTO decisions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
             if full_run:
-                stale = [(r["opportunity_id"],) for r in con.execute("SELECT opportunity_id FROM decisions")
+                # Only this run's own rows. Pruning the whole table deleted the rows another
+                # as-of date, another workbook or another browser session was working from, and
+                # that session could then approve nothing at all.
+                stale = [(self.scope, r["opportunity_id"]) for r in
+                         con.execute("SELECT opportunity_id FROM decisions WHERE scope=?", (self.scope,))
                          if r["opportunity_id"] not in keep]
                 if stale:
-                    con.executemany("DELETE FROM decisions WHERE opportunity_id=?", stale)
+                    con.executemany("DELETE FROM decisions WHERE scope=? AND opportunity_id=?", stale)
 
         self._write(body)
 
@@ -268,7 +305,8 @@ class Store:
                                (opportunity_id,)).fetchone()
             if not appr or appr["decision"] != "APPROVED":
                 raise ValueError("an outcome can only be recorded for an approved lead")
-            row = con.execute("SELECT payload FROM decisions WHERE opportunity_id=?", (opportunity_id,)).fetchone()
+            row = con.execute("SELECT payload FROM decisions WHERE scope=? AND opportunity_id=?",
+                              (self.scope, opportunity_id)).fetchone()
             if not row:
                 raise ValueError(f"{opportunity_id} has no decision on record")
             signal_ids = json.loads(row["payload"]).get("signal_ids") or []
@@ -319,6 +357,10 @@ class Store:
             return [dict(r) for r in self.con.execute(  # noqa: S608 (fixed names)
                 f"SELECT * FROM {name} WHERE id IN "
                 f"(SELECT MAX(id) FROM {name} GROUP BY opportunity_id) ORDER BY id")]
+        if name == "decisions":
+            # This Store belongs to one run, and so does every row it should report.
+            return [dict(r) for r in self.con.execute(
+                "SELECT * FROM decisions WHERE scope=?", (self.scope,))]
         return [dict(r) for r in self.con.execute(f"SELECT * FROM {name}")]  # noqa: S608 (fixed names)
 
     def history(self, name: str, opportunity_id: str | None = None) -> list[dict]:

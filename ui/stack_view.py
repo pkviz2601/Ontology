@@ -30,7 +30,9 @@ def render(ctx: dict) -> None:
                  column_config={"What it does": st.column_config.TextColumn(width="large")})
 
     st.markdown("#### LangGraph: the approval workflow")
-    struct, dot = _graph(r, f"{id(r)}")
+    # Not id(r): a Python id is reused the moment an object is freed, and with injected alerts
+    # a fresh run object is built on every rerun. Same key as every other cached view.
+    struct, dot = _graph(r, f"{r.cfg.data_signature()}-{sorted(r.injected)}")
     st.graphviz_chart(dot)
     st.caption("Drawn from the real compiled graph: " + ", ".join(struct["nodes"]) + ". Dashed edges are conditional.")
     st.table(pd.DataFrame(sc.LANGGRAPH_FACTS, columns=["Topic", "Detail"]))

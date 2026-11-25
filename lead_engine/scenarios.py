@@ -30,6 +30,12 @@ SHEET_KEY = {               # sheet -> the column that identifies a row
 }
 
 
+def shipped_source():
+    """The workbook config.yaml names, whatever workbook the caller is currently reading."""
+    from .config import load_config
+    return load_config().source
+
+
 @dataclass(frozen=True)
 class Edit:
     """One cell: which sheet, which row (by its ID column), which column, and the new value."""
@@ -127,7 +133,12 @@ def apply(scenario: Scenario, cfg: Config, into: Path | None = None) -> Source:
     except ImportError as exc:  # pragma: no cover - openpyxl is a hard requirement of ingest
         raise SourceError("openpyxl is required to build a scenario workbook") from exc
 
-    target = scenario_copy(cfg.source, into or (cfg.work_dir / "scenarios"), f"scenario_{scenario.key}")
+    # The SHIPPED workbook, not whatever this session is currently pointed at. Copying
+    # cfg.source stacked scenarios on top of each other: after two Applies the second
+    # scenario's workbook still carried the first one's edit, and the "what changed" table
+    # - which always diffs against the shipped run - attributed both edits to the second.
+    target = scenario_copy(shipped_source(), into or (cfg.work_dir / "scenarios"),
+                           f"scenario_{scenario.key}")
     wb = load_workbook(target.path)
     try:
         for edit in scenario.edits:
