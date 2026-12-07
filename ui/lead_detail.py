@@ -8,6 +8,7 @@ import streamlit as st
 
 from lead_engine.ai import check_draft, critique_draft, draft_customer_message, judge_explanation, rewrite_explanation
 from lead_engine.signals import build_signals
+from lead_engine.store import MIN_REASON
 
 from . import agent_trace
 from .help_popover import agent_help
@@ -356,10 +357,35 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
         if blocking:
             st.error("This draft cannot be approved until it is fixed: " + "; ".join(blocking),
                      icon=":material/block:")
-        reason = st.text_input("Reason (required to reject, optional to approve)", key=f"reason-{opp}")
-        b1, b2, _ = st.columns([1, 1, 4])
-        if b1.button("Approve", type="primary", key=f"ok-{opp}", icon=":material/check:",
-                     disabled=bool(blocking)):
+        # Changing a decision is allowed, but deliberately. The store enforces every rule below;
+        # the screen only makes them visible so nobody has to learn them from an error.
+        trail = store.history("approvals", opp)
+        if len(trail) > 1:
+            with st.expander(f"Decision history ({len(trail)} entries)", icon=":material/history:"):
+                st.dataframe(pd.DataFrame([{"When": t["decided_at"][:16].replace("T", " "), "Decision": t["decision"],
+                                            "By": f"{t['approver']} ({t['approver_role']})", "Reason": t["reason"] or "-"}
+                                           for t in reversed(trail)]), hide_index=True,
+                             column_config={"Reason": st.column_config.TextColumn(width="large")})
+        locked = bool(appr) and store.has_outcome(opp)
+        if locked:
+            st.info("An outcome is recorded for this lead, so the decision is locked.", icon=":material/lock:")
+        reworded = bool(appr) and status == "APPROVED" and bool(appr.get("payload_sha")) \
+            and store.approval_covers(opp, draft_text or "") is False
+        if locked:
+            label = "Reason (decision locked)"
+        elif appr:
+            st.markdown("**Change decision**")
+            st.caption(f"This lead is already **{status.lower()}**. To change it, give a reason of at least "
+                       f"{MIN_REASON} characters. Every change is kept in the decision history.")
+            label = f"Reason for the change (at least {MIN_REASON} characters)"
+        else:
+            label = f"Reason (required to reject, at least {MIN_REASON} characters; optional to approve)"
+        reason = st.text_input(label, key=f"reason-{opp}", disabled=locked)
+        b1, b2, _ = st.columns([1.3, 1, 3.7])
+        same_approve = status == "APPROVED" and not reworded
+        if b1.button("Approve again (new wording)" if reworded else "Approve", type="primary", key=f"ok-{opp}",
+                     icon=":material/check:", disabled=bool(blocking) or locked or same_approve,
+                     help="Already approved" if same_approve and not locked else None):
             # A friendlier message than the store's. The store makes the same check again and is
             # the one that actually decides; this only saves a round trip.
             if blocking:
@@ -376,7 +402,8 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
                     st.rerun()
                 except ValueError as exc:
                     st.error(str(exc))
-        if b2.button("Reject", key=f"no-{opp}", icon=":material/close:"):
+        if b2.button("Reject", key=f"no-{opp}", icon=":material/close:", disabled=locked or status == "REJECTED",
+                     help="Already rejected" if status == "REJECTED" and not locked else None):
             try:
                 store.approve(opp, actor.user_id, actor.role, "REJECTED", reason, d.offer_id,
                               channel=actor.channel, authenticated=actor.authenticated)
@@ -394,7 +421,10 @@ def render(ctx: dict, leads: pd.DataFrame) -> None:
                 try:
                     res = store.record_outcome(opp, disp, reason, value, actor.user_id,
                                                authenticated=actor.authenticated)
-                    st.success(f"Saved and linked to {', '.join(res['linked_signals'])}")
+                    # Rerun so the decision box above redraws as locked; a toast survives the rerun.
+                    st.toast(f"Outcome saved and linked to {', '.join(res['linked_signals'])}. "
+                             "The decision is now locked.", icon=":material/lock:")
+                    st.rerun()
                 except ValueError as exc:
                     st.error(str(exc))
         else:

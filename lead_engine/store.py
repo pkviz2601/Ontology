@@ -30,6 +30,7 @@ from .principal import ACCOUNT_MANAGER, normalise_role
 
 DECISIONS = ("APPROVED", "REJECTED")
 DISPOSITIONS = ("WON", "LOST", "DEFERRED")
+MIN_REASON = 5  # characters, after trimming: "l" or "   " is not a reason anyone can review
 
 # Append-only tables carry a surrogate key; opportunity_id is indexed but NOT unique.
 APPROVALS_DDL = """CREATE TABLE IF NOT EXISTS approvals (
@@ -266,16 +267,37 @@ class Store:
 
         `payload` is the exact message the approver read, if there was one. Its hash is stored, so
         "this was approved" can later be checked against "this was sent".
+
+        A decision can be changed, but deliberately (rules checked inside the write transaction):
+        - a reason of at least MIN_REASON characters is needed to reject, and to change a decision
+          in either direction;
+        - repeating the decision already in force is refused, except re-approving because the
+          message wording changed (a new payload), which is how an edited draft gets re-cleared;
+        - once an outcome (WON / LOST / DEFERRED) is recorded the decision is locked, so the trail
+          can never say "rejected" next to a sale that was recorded as won.
         """
         decision = _norm_token(decision)
         if decision not in DECISIONS:
             raise ValueError("decision must be APPROVED or REJECTED")
-        if decision == "REJECTED" and not reason:
-            raise ValueError("a reason is required when rejecting")
+        reason = str(reason or "").strip()
+        if decision == "REJECTED" and len(reason) < MIN_REASON:
+            raise ValueError(f"a reason of at least {MIN_REASON} characters is required when rejecting")
         self._require_auth(authenticated)
 
         def body(con: sqlite3.Connection) -> dict:
             row = self._open_lead(con, opportunity_id)
+            current = con.execute("SELECT decision, payload_sha FROM approvals WHERE opportunity_id=? "
+                                  "ORDER BY id DESC LIMIT 1", (opportunity_id,)).fetchone()
+            if current:
+                if con.execute("SELECT 1 FROM outcomes WHERE opportunity_id=? LIMIT 1", (opportunity_id,)).fetchone():
+                    raise ValueError("an outcome is already recorded for this lead, so its decision is locked")
+                if current["decision"] == decision:
+                    rewording = decision == "APPROVED" and payload_sha(payload) != (current["payload_sha"] or "")
+                    if not rewording:
+                        raise ValueError(f"this lead is already {decision.lower()}; nothing to change")
+                elif len(reason) < MIN_REASON:
+                    raise ValueError(f"changing a decision needs a reason of at least {MIN_REASON} characters "
+                                     f"(it is currently {current['decision'].lower()})")
             # BR03: an Account-Manager-Only customer can only be APPROVED by the account manager.
             try:
                 required = json.loads(row["payload"]).get("approvals_required") or []
@@ -344,6 +366,11 @@ class Store:
         if not row or not row.get("payload_sha"):
             return None
         return row["payload_sha"] == payload_sha(text)
+
+    def has_outcome(self, opportunity_id: str) -> bool:
+        """True once WON / LOST / DEFERRED is on record; the decision is then locked."""
+        return self.con.execute("SELECT 1 FROM outcomes WHERE opportunity_id=? LIMIT 1",
+                                (opportunity_id,)).fetchone() is not None
 
     def current_approval(self, opportunity_id: str) -> dict | None:
         """The approval in force right now: the most recent row for this opportunity."""

@@ -27,6 +27,8 @@ dist/
 # --- Generated at runtime (rebuild with run_pipeline.py / the app) ---
 outputs/*.db
 outputs/*.sqlite
+outputs/*.db-shm
+outputs/*.db-wal
 outputs/*.html
 *.log
 logs/

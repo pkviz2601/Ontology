@@ -1,0 +1,21 @@
+# Keep secrets, environments and local artefacts out of the image
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+.git/
+.gitignore
+.venv/
+.venv_old/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vscode/
+.idea/
+outputs/*.db
+outputs/*.html
+*.log
+~$*
+*_backup.txt
+*.docx

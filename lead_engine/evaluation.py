@@ -165,8 +165,25 @@ def guard_selftest(r: EngineRun) -> list[dict[str, Any]]:
     st.save_decisions(r.decisions, str(cfg.as_of.date()), full_run=True)
     for label, fn in [
         ("Reject without a reason", lambda: st.approve(lead.opportunity_id, "t", "Service Sales Lead", "REJECTED", "")),
+        ("Reject with a one-character reason", lambda: st.approve(lead.opportunity_id, "t", "Service Sales Lead", "REJECTED", "l")),
         ("Approve something that is not a lead", lambda: st.approve("OPP-NOPE", "t", "Service Sales Lead", "APPROVED")),
         ("Record an outcome before approval", lambda: st.record_outcome(lead.opportunity_id, "WON")),
+    ]:
+        try:
+            fn()
+            add(label, "Refused by the data layer", "Allowed", False, "Human approval gate")
+        except ValueError:
+            add(label, "Refused by the data layer", "Refused", True, "Human approval gate")
+
+    # Changing a decision: allowed with a reason, refused without one, locked once an outcome exists.
+    opp = lead.opportunity_id
+    for label, fn in [
+        ("Approve the same lead twice", lambda: (st.approve(opp, "t", "Service Sales Lead", "APPROVED"),
+                                                 st.approve(opp, "t", "Service Sales Lead", "APPROVED"))),
+        ("Reverse an approval without a reason", lambda: st.approve(opp, "t", "Service Sales Lead", "REJECTED", "")),
+        ("Change the decision after an outcome is recorded",
+         lambda: (st.record_outcome(opp, "WON", value=1000.0, recorded_by="t"),
+                  st.approve(opp, "t", "Service Sales Lead", "REJECTED", "customer changed their mind"))),
     ]:
         try:
             fn()
