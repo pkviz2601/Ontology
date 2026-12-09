@@ -4,7 +4,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from . import agents_view, architecture_view, diagrams, machines_view, data_view, rep_guide, rules_editor, schema_view, scoring_view
+from . import agents_view, architecture_view, diagrams, human_loop_page, machines_view, data_view, process_view, rep_guide, rules_editor, schema_view, scoring_view
 
 RULES = [
     ("BR01", "Machine gate", "Asset must be Operating and owned by the listed customer", "Suppress / review"),
@@ -45,9 +45,10 @@ def render(ctx: dict) -> None:
     k[4].metric("Correctly not pursued", not_pursued)
     st.caption(f"Live figures for as-of date {cfg.as_of:%d %b %Y}. Every number comes from the engine run, not from typed text.")
 
-    t_obj, t_sol, t_rep, t_data, t_arch, t_agents, t_ont, t_schema, t_rules, t_score, t_ai, t_test = st.tabs(
-        ["Objective", "Solution", "Roles and workflows", "Data", "Architecture", "Agents", "Ontology", "Data schema", "Business rules", "Scoring",
-         "AI and guardrails", "Testing and assumptions"])
+    # Story order: why -> what -> who -> inputs -> model -> design -> logic -> AI -> people -> proof
+    t_obj, t_sol, t_rep, t_data, t_ont, t_schema, t_rules, t_score, t_arch, t_agents, t_ai, t_hitl, t_proc, t_test = st.tabs(
+        ["Objective", "Solution", "Roles and workflows", "Data", "Ontology", "Data schema", "Business rules", "Scoring",
+         "Architecture", "Agents", "AI and guardrails", "Human in the Loop", "Process and ROI", "Testing and assumptions"])
 
     # ------------------------------------------------------------------ objective
     with t_obj:
@@ -150,6 +151,12 @@ def render(ctx: dict) -> None:
                 "mandatory human interrupt. It does not mean the model is free to act.")
         st.markdown("**AI status:** " + ctx["llm"].status)
 
+    with t_hitl:
+        human_loop_page.render(ctx)
+
+    with t_proc:
+        process_view.render(ctx)
+
     # ------------------------------------------------------------------ testing
     with t_test:
         st.subheader("Testing")
@@ -157,7 +164,7 @@ def render(ctx: dict) -> None:
             "- `tests/expected_outcomes.csv` holds the expected outcome for **all 40 machines**.\n"
             "- Rule tests for BR01-BR15, score checks, data-quality logging, workflow pause/resume, tool guards.\n"
             "- GPT-4o layer tested with a fake client, so tests need no network.\n"
-            "- Run `python -m pytest -q` (221 tests); the **Evaluation and Cost** page shows the results live.")
+            "- Run `python -m pytest -q` (255 tests); the **Evaluation and Cost** page shows the results live.")
         st.subheader("Stated assumptions")
         st.markdown(
             f"- As-of date is **{cfg.as_of:%d %b %Y}** (configurable).\n"

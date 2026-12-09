@@ -4,12 +4,12 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from . import diagrams
+from . import diagrams, story_content
 
 
 def render(ctx: dict) -> None:
     r, store = ctx["r"], ctx["store"]
-    st.title("Human in the Loop")
+    st.subheader("Human in the Loop")
     st.caption("The engine proposes; people decide. AI can suggest wording, but it cannot approve, contact or change a rule outcome.")
 
     approvals = pd.DataFrame(store.table("approvals"))
@@ -43,42 +43,13 @@ def render(ctx: dict) -> None:
          "Aftersales manager", "Tune weights, windows and bands; re-run tests"),
     ], columns=["Checkpoint", "Rule / control", "When it triggers", "Who", "Human action"]))
 
-    st.subheader("How the approval pause works (LangGraph)")
-    st.graphviz_chart(diagrams.approval_sequence())
-    st.markdown(
-        "`interrupt()` stops the graph and saves its state under a thread ID. Nothing downstream (recording, contact) "
-        "can run until the approver resumes it with `Command(resume=...)`. The same rules are also enforced in the "
-        "data layer: `store.approve` accepts only open leads, requires a reason to reject, enforces BR03, and "
-        "`record_outcome` accepts only approved leads - all inside one transaction, so a second writer cannot slip "
-        "between the check and the write. A person cannot skip the gate by calling a different screen or tool.")
-
-    st.subheader("How to do it well")
-    left, right = st.columns(2)
-    with left:
-        st.markdown(
-            "**Principles**\n"
-            "- **Gate the action, not the analysis.** Let the engine score everything; require a person only before outreach and when uncertain.\n"
-            "- **Enforce in code, not in a prompt.** Rules live in the store and tools, so no UI or AI path can bypass them.\n"
-            "- **Show the evidence next to the button.** Approver sees the explanation, record IDs, suppressions checked and score breakdown.\n"
-            "- **Make rejection useful.** Reason is mandatory and feeds scoring review.\n"
-            "- **Log everything.** Who, role, when, why, offer and signal IDs.\n"
-            "- **Do not over-ask.** Only LEAD and uncertain cases reach a human; suppressed and no-lead machines do not.")
-    with right:
-        st.markdown(
-            "**Already enforced in code**\n"
-            "- **BR03 lives inside `store.approve`**, not in a screen. The dashboard, the MCP tool server, the "
-            "LangGraph workflow and the voice agent all reach the same gate, in the same transaction as the write.\n"
-            "- **Identity is never an argument.** The tool server takes it from the process it was launched as; the "
-            "workflow takes it from a principal fixed when the graph is built, not from the resume payload.\n"
-            "- **Approvals and outcomes are append-only.** Changing your mind adds a row; nothing is overwritten.\n"
-            "- **The checkpointer is injectable**, so a deployment can keep a paused approval across a restart.\n\n"
-            "**Still missing for production**\n"
-            "- Real sign-in. Behind Streamlit authentication the identity is real; with none configured the app runs "
-            "as an openly-marked demo identity, and `storage.require_authenticated` is what refuses writes from it.\n"
-            "- A **review-task queue with resolution actions**: REVIEW cases are listed, but resolving one is still "
-            "a manual step outside the app.\n"
-            "- Notifications and an SLA: remind if a lead is unapproved for N days, escalate, expire stale leads.\n"
-            "- An approval audit report for the aftersales manager.")
+    st.subheader("Why the person matters more than the rules or the agents")
+    st.markdown("Rules and agents make the engine fast and consistent. They do not make it accountable. "
+                "Each layer has a job, a limit, and a point where a person has to step in.")
+    st.table(pd.DataFrame(story_content.WHY_HUMAN, columns=["Layer", "Good at", "Cannot do", "What the person adds"]))
+    st.markdown("\n".join(f"- {p}" for p in story_content.WHY_POINTS))
+    st.markdown("**Enforced in code, not by good behaviour**")
+    st.markdown("\n".join(f"- {p}" for p in story_content.ENFORCED))
 
     st.subheader("Live queues")
     q1, q2 = st.tabs(["Leads awaiting approval", "Review tasks (human must resolve)"])

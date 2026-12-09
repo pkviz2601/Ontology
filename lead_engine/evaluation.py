@@ -223,6 +223,12 @@ def known_ids(r: EngineRun) -> set[str]:
     return ids
 
 
+def _kind(out: dict) -> str:
+    """accepted: the model's text was used. guard_rejected: a guard refused it and the safe fallback was used (the guard working,
+    but the prompt may need tuning). error: the call itself failed."""
+    return "accepted" if out.get("ai") else "error" if "error" in out else "guard_rejected"
+
+
 def live_llm_eval(r: EngineRun, llm: LLM, store, n_leads: int = 3, copilot: bool = True) -> dict[str, Any]:
     """Real GPT-4o calls. Returns per-call rows and a summary; usage is recorded by the LLM wrapper."""
     from .ai import draft_customer_message, judge_explanation, rewrite_explanation
@@ -248,10 +254,10 @@ def live_llm_eval(r: EngineRun, llm: LLM, store, n_leads: int = 3, copilot: bool
         offer = r.ds.offers.set_index("offer_id").to_dict("index").get(d.offer_id, {})
         out, ms = timed(lambda: rewrite_explanation(d.explanation, llm))
         rows.append({"task": "Rewrite explanation", "target": d.asset_id, "passed": bool(out.get("ai")), "latency_ms": ms,
-                     "detail": out.get("note", out.get("error", ""))})
+                     "kind": _kind(out), "detail": out.get("note", out.get("error", ""))})
         out, ms = timed(lambda: draft_customer_message(d, ctx, offer, llm))
         rows.append({"task": "Customer draft", "target": d.asset_id, "passed": bool(out.get("ai")), "latency_ms": ms,
-                     "detail": out.get("note", out.get("error", ""))})
+                     "kind": _kind(out), "detail": out.get("note", out.get("error", ""))})
         out, ms = timed(lambda: judge_explanation(d, llm))
         ai = out.get("ai") or {}
         rows.append({"task": "Judge explanation", "target": d.asset_id,

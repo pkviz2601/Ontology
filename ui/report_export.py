@@ -1,4 +1,4 @@
-"""Build ONE self-contained HTML file with the whole project (About, Lead Engine, Human in the Loop, Evaluation and Cost).
+"""Build ONE self-contained HTML file with the whole project (About incl. Human in the Loop, Lead Engine, Evaluation and Cost).
 
 The file needs no server, no Python and no internet: styles, scripts and the Graphviz renderer (viz.js) are embedded.
 Share it in Teams as an attachment or put it on SharePoint; recipients open it in any browser.
@@ -16,6 +16,7 @@ from lead_engine.signals import build_signals, correlate
 
 from . import diagrams
 from .portal import BRAND, LOGO_SVG
+from . import rep_guide, story_content
 from .about_page import RULES
 from .architecture_view import MODULES, _lines
 from .dq_view import _frame as dq_frame
@@ -68,6 +69,12 @@ def sec(id_: str, title: str, body: str) -> str:
 def blk(title: str, body: str) -> str:
     """A plain section with a sub-header and no tab, like st.subheader in the app."""
     return f'<div class="blk"><h2>{e(title)}</h2>{body}</div>'
+
+
+def _md(text: str) -> str:
+    """Escape, then turn the **bold** markers used in the shared story text into <b>."""
+    import re
+    return re.sub(r"\*\*(.+?)\*\*", lambda m: "<b>" + m.group(1) + "</b>", e(text))
 
 
 def badge(text: str, kind: str = "grey") -> str:
@@ -169,6 +176,10 @@ def page_about(r, store) -> str:
                    "<li>Recommended offer and who must approve</li><li>A review task, not outreach, whenever the data is uncertain</li></ul></div></div>"))
 
     oc = distribution(machines["outcome"])
+    out.append(sec("roles", "Roles and workflows", "<p>The engine proposes, a person decides. This is how one lead moves from a messy extract to a recorded outcome.</p>"
+                   + dot(story_content.lead_flow_dot())
+                   + table([dict(zip(["Step", "Role", "What they do", "What they must not do", "Hands off to"], row)) for row in story_content.LEAD_FLOW])
+                   + "<h3>Who does what</h3>" + table([dict(zip(["Role", "In one line", "What they do", "Where in the app", "Built into the app?"], row)) for row in rep_guide.ROLES])))
     out.append(sec("solution", "Solution", "<p><b>Design principle:</b> the LLM never decides eligibility, consent, suppression, scoring or routing. Those are plain, "
                    "testable Python rules. GPT-4o only helps with wording and Q&amp;A, behind guards.</p><h3>Pipeline</h3>" + dot(diagrams.architecture())
                    + "<h3>How one machine becomes a decision</h3>" + dot(diagrams.decision_flow()) + "<h3>Outcomes across all machines</h3>"
@@ -176,7 +187,7 @@ def page_about(r, store) -> str:
 
     mod = pd.DataFrame([{"Layer": lay, "File": f, "Responsibility": what, "Lines": _lines(f)} for f, (lay, what) in MODULES.items()]).sort_values(["Layer", "File"])
     out.append(sec("architecture", "Architecture", "<p>A small, layered Python application. Everything that decides runs as plain code; the language model sits to the side. "
-                   "One engine feeds the dashboard, the LangGraph workflow, the MCP tools and the voice copilot.</p><h3>Layers</h3>" + dot(diagrams.layered_architecture())
+                   "One engine feeds the dashboard, the LangGraph workflow, and the MCP tools.</p><h3>Layers</h3>" + dot(diagrams.layered_architecture())
                    + "<h3>What happens when a dealer uses the app</h3>" + dot(diagrams.request_flow()) + "<h3>Module map</h3>" + table(mod)
                    + f'<p class="muted">{len(mod)} source files, {int(mod["Lines"].sum()):,} lines.</p>'))
 
@@ -234,6 +245,7 @@ def page_about(r, store) -> str:
         {"AI feature": "Review an explanation (LLM-as-a-judge)", "Guard": "Deterministic citation checks always run next to the AI review"},
         {"AI feature": "Ask the copilot", "Guard": "Read-only tools; dealer scope enforced inside the tools; cannot approve or contact"},
         {"AI feature": "Rules, scoring, routing, consent, approvals", "Guard": "Never AI. Deterministic code only"}])))
+    out.append(sec("hitl", "Human in the Loop", page_hitl(r, store)))
     out.append(sec("assumptions", "Testing and assumptions", "<ul><li>One expected outcome per machine for all 40 machines.</li>"
                    "<li>Rule tests for BR01-BR15, score checks, data-quality logging, workflow pause/resume, tool guards, evaluation and cost tracking.</li>"
                    "<li>The GPT-4o layer is tested with a fake client, so tests need no network.</li></ul><h3>Stated assumptions</h3><ul>"
@@ -243,6 +255,10 @@ def page_about(r, store) -> str:
                    "<li>Warranty-covered wear items (Brakes, Tires) go to review unless already quoted as customer-pay.</li>"
                    "<li>Expired contracts are re-offered only if they expired within 60 days, BR10 passes and BR11 finds no open condition.</li>"
                    "<li>Scoring weights and band thresholds are proposals to be tuned with the business.</li></ul>"))
+    # same story order as the About tabs in the app
+    order = ["objective", "solution", "roles", "ontology", "schema", "rules", "scoring", "architecture", "agents", "ai", "hitl", "assumptions"]
+    pid = lambda c: c.split('id="', 1)[1].split('"', 1)[0] if c.startswith('<div class="pane"') else None  # noqa: E731
+    out = [c for c in out if pid(c) is None] + sorted((c for c in out if pid(c) is not None), key=lambda c: order.index(pid(c)))
     return _extend("about", out, r, store)
 
 
@@ -333,13 +349,15 @@ def page_hitl(r, store) -> str:
         {"Checkpoint": "3. Edit and send", "Rule / control": "Guards on the draft", "When it triggers": "GPT-4o draft is never sent automatically", "Who": "Service sales lead", "Human action": "Edit, then contact via permitted channel"},
         {"Checkpoint": "4. Record outcome", "Rule / control": "Learning loop", "When it triggers": "After follow-up", "Who": "Service sales lead", "Human action": "WON / LOST / DEFERRED with value"},
         {"Checkpoint": "5. Governance", "Rule / control": "config.yaml", "When it triggers": "Rejections and outcomes show where scoring is wrong", "Who": "Aftersales manager", "Human action": "Tune weights, windows and bands"}])))
-    out.append(blk("How the approval pause works (LangGraph)", dot(diagrams.approval_sequence())
-                   + "<p><code>interrupt()</code> stops the graph and saves its state. Nothing downstream can run until the approver resumes it. The same rules are enforced in the data layer: "
-                   "<code>store.approve</code> accepts only open leads and needs a reason to reject, and <code>record_outcome</code> accepts only approved leads.</p>"))
+    out.append(blk("Why the person matters more than the rules or the agents",
+                   "<p>Rules and agents make the engine fast and consistent. They do not make it accountable.</p>"
+                   + table([dict(zip(["Layer", "Good at", "Cannot do", "What the person adds"], row)) for row in story_content.WHY_HUMAN])
+                   + "<ul>" + "".join(f"<li>{_md(x)}</li>" for x in story_content.WHY_POINTS) + "</ul>"
+                   + "<h3>Enforced in code, not by good behaviour</h3><ul>" + "".join(f"<li>{e(x)}</li>" for x in story_content.ENFORCED) + "</ul>"))
     out.append("<h2>Live queues</h2>")
-    out.append(sec("q-pending", "Leads awaiting approval", table([{"Opportunity": d.opportunity_id, "Dealer": f"{d.dealer_id} {d.dealer_name}", "Customer": d.customer_name,
+    out.append(blk("Leads awaiting approval", table([{"Opportunity": d.opportunity_id, "Dealer": f"{d.dealer_id} {d.dealer_name}", "Customer": d.customer_name,
                    "Band": d.band, "Score": d.score, "Approver needed": " + ".join(d.approvals_required)} for d in pending], dealer_col="Dealer")))
-    out.append(sec("q-review", "Review tasks (human must resolve)", table([{"Asset": d.asset_id, "Type": d.outcome, "Dealer": f"{d.dealer_id} {d.dealer_name}", "Customer": d.customer_name,
+    out.append(blk("Review tasks (human must resolve)", table([{"Asset": d.asset_id, "Type": d.outcome, "Dealer": f"{d.dealer_id} {d.dealer_name}", "Customer": d.customer_name,
                    "Why a person is needed": d.reason} for d in review], dealer_col="Dealer")))
     return _extend("hitl", out, r, store)
 
@@ -455,7 +473,7 @@ footer{color:var(--muted);font-size:12px;margin-top:44px}[hidden]{display:none!i
 """
 
 JS = """
-const PAGES=['about','leads','hitl','eval'];
+const PAGES=['about','leads','eval'];
 function show(id){document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!=='pg-'+id);
 document.querySelectorAll('header.portal nav a').forEach(a=>a.classList.toggle('on',a.dataset.p===id));history.replaceState(null,'','#'+id);window.scrollTo(0,0);
 document.querySelector('aside.side').classList.remove('open')}
@@ -474,7 +492,7 @@ document.addEventListener('DOMContentLoaded',()=>{initTabs();const h=location.ha
 
 def build_report(r, store, llm=None, user: str = "Ravi", role: str = "Service Sales Lead") -> str:
     pages = [("about", "📘", "About Project", page_about), ("leads", "🛠️", "Lead Engine", page_leads),
-             ("hitl", "🧑‍⚖️", "Human in the Loop", page_hitl), ("eval", "📊", "Evaluation and Cost", page_eval)]
+             ("eval", "📊", "Evaluation and Cost", page_eval)]
     captions = {"about": "Capstone 1 · Aftersales Lead Management using Ontology and Agentic AI · all data is fictional training data",
                 "eval": "Evidence for the business: how correct the engine is, whether the score can be trusted, how GPT-4o behaves, what it costs, and where the remaining risks are."}
     nav = "".join(f"""<a data-p="{i}" onclick="show('{i}')">{NAV_ICON[i]}<span>{n}</span></a>""" for i, ic, n, _ in pages)

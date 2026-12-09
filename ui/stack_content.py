@@ -5,7 +5,6 @@ Versions, graph structure and MCP tools are READ from the installed packages and
 from __future__ import annotations
 
 import ast
-import re
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -44,7 +43,7 @@ RUN_MODES = [
     ("Dashboard run", "Streamlit app; engine run cached once per as-of date", "All 40 machines, shared by every browser session"),
     ("Batch run", "python run_pipeline.py", "Same engine, writes CSV/markdown outputs; supports the fast lane"),
     ("LangGraph run", "python -m lead_engine.workflow AST001", "One machine as a graph; pauses at human_approval, resumes with a decision"),
-    ("MCP server", "python -m lead_engine.mcp_server", "Same engine behind tools for any MCP client (the voice copilot uses it)"),
+    ("MCP server", "python -m lead_engine.mcp_server", "Same engine behind tools for any MCP client (none is wired in yet)"),
 ]
 
 
@@ -106,8 +105,6 @@ def langgraph_dot(struct: dict) -> str:
 def mcp_tools() -> list[dict]:
     src = (ROOT / "lead_engine" / "mcp_server.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
-    voice = (ROOT / "lead_engine" / "voice_copilot.py").read_text(encoding="utf-8")
-    used_by_voice = set(re.findall(r"tools\.(\w+)\(", voice))
     tools = []
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and any(isinstance(d, ast.Call) and getattr(d.func, "attr", "") == "tool" for d in node.decorator_list):
@@ -120,7 +117,7 @@ def mcp_tools() -> list[dict]:
             body = ast.get_source_segment(src, node) or ""
             write = "_STORE.approve" in body or "_STORE.record_outcome" in body
             tools.append({"Tool": node.name, "Type": "Write" if write else "Read", "Parameters": ", ".join(params),
-                          "What it does": (ast.get_docstring(node) or "").split("\n")[0], "Used today by": "Voice Copilot" if node.name in used_by_voice else "Available to any MCP client"})
+                          "What it does": (ast.get_docstring(node) or "").split("\n")[0], "Used today by": "Available to any MCP client"})
     return tools
 
 
@@ -129,9 +126,9 @@ MCP_FACTS = [
     ("Transport", "stdio (the client launches the process and talks over its input and output). No network port is opened."),
     ("Run it", "python -m lead_engine.mcp_server"),
     ("Library", "The mcp package; the code works with both the 2.x MCPServer and the 1.x FastMCP class."),
-    ("Who calls it today", "The scripted Voice Copilot imports these tool functions directly. The dashboard and the LangGraph workflow call the same engine functions without going through MCP."),
+    ("Who calls it today", "Nothing in this project yet; it is ready for any MCP client. The dashboard and the LangGraph workflow call the same engine functions without going through MCP."),
     ("Why it exists", "One guarded place for the rules: any MCP-capable client (for example an assistant app) can read leads and, with confirmation, approve, without re-implementing a rule."),
-    ("Safety", "Rules are enforced inside each tool, not in a prompt. Approval by voice needs an explicit read-back (confirmed=True). BR03 account-manager approval is checked. Writes go through the same ledger gate as the dashboard."),
+    ("Safety", "Rules are enforced inside each tool, not in a prompt. Approval from outside the dashboard needs an explicit read-back (confirmed=True). BR03 account-manager approval is checked. Writes go through the same ledger gate as the dashboard."),
 ]
 
 LANGGRAPH_FACTS = [

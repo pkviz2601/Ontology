@@ -33,9 +33,9 @@ def _open_lead():
                 if d.outcome == "LEAD" and "Account manager" not in d.approvals_required)
 
 
-def test_a_voice_or_tool_caller_must_read_the_action_back_first(server, monkeypatch):
+def test_an_outside_tool_caller_must_read_the_action_back_first(server, monkeypatch):
     """VR01: off the dashboard, nothing is approved until the caller confirms it read it out."""
-    monkeypatch.setattr(mcp, "PRINCIPAL", Principal("ravi", "Account Manager", None, True, "voice"))
+    monkeypatch.setattr(mcp, "PRINCIPAL", Principal("ravi", "Account Manager", None, True, "mcp"))
     d = _open_lead()
     out = mcp.approve_outreach(d.opportunity_id, "APPROVED")
     assert "confirmed=True" in out.get("error", "")

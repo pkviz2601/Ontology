@@ -26,8 +26,7 @@ MODULES = {
     "ui/diagrams.py": ("1 Presentation", "Graphviz diagrams as strings"),
     "run_pipeline.py": ("2 Orchestration", "Command-line batch run and fast-lane injection"),
     "lead_engine/workflow.py": ("2 Orchestration", "LangGraph per-machine workflow with human-approval interrupt"),
-    "lead_engine/mcp_server.py": ("2 Orchestration", "MCP tool server shared by workflow, UI and voice"),
-    "lead_engine/voice_copilot.py": ("2 Orchestration", "Dealer voice copilot (text mode; STT/TTS pluggable)"),
+    "lead_engine/mcp_server.py": ("2 Orchestration", "MCP tool server for any MCP client"),
     "lead_engine/engine.py": ("3 Domain engine", "Pipeline: evaluate every machine, fast lane, outcome priority"),
     "lead_engine/ingest.py": ("3 Domain engine", "Load workbook, type and normalise, data-quality log"),
     "lead_engine/ontology.py": ("3 Domain engine", "Machine-centred graph (networkx) and MachineContext"),
@@ -61,7 +60,7 @@ def render(ctx: dict) -> None:
     st.subheader("Architecture")
     st.markdown("A small, layered Python application. **Everything that decides runs as plain code**; the language "
                 "model sits to the side and only helps with wording and Q&A. One engine feeds the dashboard, the "
-                "LangGraph workflow, the MCP tools and the voice copilot, so they can never disagree.")
+                "LangGraph workflow, and the MCP tools, so they can never disagree.")
 
     st.markdown("#### Layers")
     st.graphviz_chart(diagrams.layered_architecture())
@@ -81,7 +80,7 @@ def render(ctx: dict) -> None:
     view = df if pick == "All" else df[df["Layer"] == pick]
     st.dataframe(view, hide_index=True, column_config={"Responsibility": st.column_config.TextColumn(width="large"),
                                                        "Lines": st.column_config.NumberColumn(width="small")})
-    st.caption(f"{len(df)} source files, {int(df['Lines'].sum()):,} lines (read from disk). 221 automated tests cover the engine, rules, scoring, workflow and AI guards.")
+    st.caption(f"{len(df)} source files, {int(df['Lines'].sum()):,} lines (read from disk). 255 automated tests cover the engine, rules, scoring, workflow and AI guards.")
 
     st.markdown("#### Key design decisions")
     st.table(pd.DataFrame([
@@ -91,7 +90,7 @@ def render(ctx: dict) -> None:
          "Rules read like the business; correlation and citation come naturally"),
         ("Human gate in the data layer", "`store.approve` accepts only open leads and needs a reason to reject",
          "No screen or tool can skip approval"),
-        ("One engine, many front doors", "Dashboard, LangGraph, MCP tools and voice call the same functions",
+        ("One engine, many front doors", "Dashboard, LangGraph and MCP tools call the same functions",
          "Same answer everywhere"),
         ("Config over code", "Windows, thresholds, weights and custom rules live in YAML edited from the UI",
          "The business tunes behaviour without a release"),
@@ -115,7 +114,7 @@ def render(ctx: dict) -> None:
         ("Fast lane", "`python run_pipeline.py --fast-lane AST013 --subsystem Hydraulics`", "Injects a Critical alert; pinned first"),
         ("Workflow", "`python -m lead_engine.workflow AST001`", "Pauses for approval, then resumes"),
         ("Tool server", "`python -m lead_engine.mcp_server`", "MCP over stdio"),
-        ("Tests", "`python -m pytest -q`", "221 tests, no network needed"),
+        ("Tests", "`python -m pytest -q`", "255 tests, no network needed"),
     ], columns=["Mode", "Command", "What it does"]))
 
     st.markdown("#### Scaling path")

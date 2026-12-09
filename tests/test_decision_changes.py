@@ -3,7 +3,7 @@
 The trail is append-only and the latest row is the decision in force, so a decision CAN be changed
 (a rejected customer calls back; a draft is edited and must be re-cleared). These tests pin down the
 rules that keep that from becoming a loophole. They call the store, which every caller goes through
-(dashboard, MCP tools, LangGraph workflow, voice), so the rules cannot be skipped by using another screen.
+(dashboard, MCP tools, LangGraph workflow), so the rules cannot be skipped by using another screen.
 """
 from __future__ import annotations
 

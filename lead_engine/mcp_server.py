@@ -1,4 +1,4 @@
-"""MCP tool server: the single, guarded interface used by the workflow, the UI and the voice agent.
+"""MCP tool server: the single, guarded interface used by the workflow, and the UI.
 
 Read tools are scoped. Write tools enforce rules inside the tool AND inside the store (not in a prompt).
 

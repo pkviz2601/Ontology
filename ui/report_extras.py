@@ -32,7 +32,7 @@ def about_architecture(r, store) -> str:
         {"Decision": "Deterministic core", "How": "Eligibility, consent, suppression, scoring and routing are code, not prompts", "Why": "Auditable, testable and repeatable; the model cannot override a rule"},
         {"Decision": "Ontology as a graph", "How": "Every record hangs off its machine through named relationships", "Why": "Rules read like the business; correlation and citation come naturally"},
         {"Decision": "Human gate in the data layer", "How": "store.approve accepts only open leads and needs a reason to reject", "Why": "No screen or tool can skip approval"},
-        {"Decision": "One engine, many front doors", "How": "Dashboard, LangGraph, MCP tools and voice call the same functions", "Why": "Same answer everywhere"},
+        {"Decision": "One engine, many front doors", "How": "Dashboard, LangGraph, and MCP tools call the same functions", "Why": "Same answer everywhere"},
         {"Decision": "Config over code", "How": "Windows, thresholds, weights and custom rules live in YAML edited from the UI", "Why": "The business tunes behaviour without a release"},
         {"Decision": "Local first", "How": "SQLite and files; no server or cloud account besides Azure OpenAI", "Why": "Easy to run, demo and test; swap for Postgres later"},
         {"Decision": "Guarded AI", "How": "Record-ID guard on rewrites, no prices in drafts, read-only copilot tools with dealer scope", "Why": "AI helps without becoming a risk"}])
@@ -46,7 +46,7 @@ def about_architecture(r, store) -> str:
             {"Mode": "Fast lane", "Command": "python run_pipeline.py --fast-lane AST013 --subsystem Hydraulics", "What it does": "Injects a Critical alert; pinned first"},
             {"Mode": "Workflow", "Command": "python -m lead_engine.workflow AST001", "What it does": "Pauses for approval, then resumes"},
             {"Mode": "Tool server", "Command": "python -m lead_engine.mcp_server", "What it does": "MCP over stdio"},
-            {"Mode": "Tests", "Command": "python -m pytest -q", "What it does": "221 tests, no network needed"},
+            {"Mode": "Tests", "Command": "python -m pytest -q", "What it does": "255 tests, no network needed"},
             {"Mode": "HTML report", "Command": "python export_report.py", "What it does": "This file"}])
         + "<h3>Scaling path</h3><p>Prototype to production keeps the same engine: replace Excel with the real source systems in <code>ingest.py</code>, SQLite with Postgres in "
         "<code>store.py</code>, the in-memory LangGraph checkpointer with a persistent one, add sign-in so approver identity and role come from the identity provider, "
@@ -177,19 +177,6 @@ def leads_dq(r, store) -> str:
 
 
 # ====================================================================== HITL
-def hitl_principles(r, store) -> str:
-    return ('<div class="two"><div class="card"><h4>Principles</h4><ul><li><b>Gate the action, not the analysis.</b> Let the engine score everything; require a person only before outreach and when uncertain.</li>'
-            "<li><b>Enforce in code, not in a prompt.</b> Rules live in the store and tools, so no UI or AI path can bypass them.</li>"
-            "<li><b>Show the evidence next to the button.</b> The approver sees the explanation, record IDs, suppressions checked and score breakdown.</li>"
-            "<li><b>Make rejection useful.</b> A reason is mandatory and feeds scoring review.</li><li><b>Log everything.</b> Who, role, when, why, offer and signal IDs.</li>"
-            "<li><b>Do not over-ask.</b> Only LEAD and uncertain cases reach a human.</li></ul></div>"
-            '<div class="card"><h4>Production hardening (not done yet in this prototype)</h4><ul>'
-            "<li>Enforce approver role inside <code>store.approve</code>. Today the Account Manager rule (BR03) is checked in the UI.</li>"
-            "<li>Replace the typed name with real sign-in.</li><li>Add a review-task queue with resolution actions.</li>"
-            "<li>Use a persistent LangGraph checkpointer instead of in-memory.</li><li>Add notifications and an SLA for unapproved leads.</li>"
-            "<li>Show an approval audit report to the aftersales manager.</li></ul></div></div>")
-
-
 # ====================================================================== EVALUATION
 def eval_confidence(r, store) -> str:
     cfg = r.cfg
@@ -283,32 +270,47 @@ def eval_risks(r, store) -> str:
 def about_agents(r, store) -> str:
     from . import agents_content as ac
     from . import agents_view as av
+    from . import agents_story as story
+    from .report_export import _md
     c = ac.counts()
-    ic = {"DET": "⚙️", "FLOW": "🔀", "SKILL": "✍️", "AGENT": "🤖", "TOOLS": "🧰", "DIALOG": "🎙️"}
-    out = [f"<p>DealerPulse is built from <b>{c['components']} cooperating components</b>. Only <b>{c['llm_powered']} of them use a language model</b>, and only "
-           f"<b>{c['llm_agents']} decides its own next step</b>. The rest are deterministic code, so the decisions that matter (eligibility, consent, suppression, scoring, "
-           "routing, approval) never depend on a model's judgment.</p>",
-           tiles([("Components", str(c["components"]), "agents, skills, tools"), ("Use an LLM", str(c["llm_powered"]), f"{c['llm_agents']} agent + {c['llm_skills']} skills"),
-                  ("Deterministic", str(c["deterministic"]), "fixed, tested code"), ("Tools exposed", str(c["copilot_tools"] + c["mcp_tools"]), f"{c['copilot_tools']} copilot + {c['mcp_tools']} MCP"),
+    ic = {"DET": "⚙️", "FLOW": "🔀", "SKILL": "✍️", "AGENT": "🤖", "TOOLS": "🧰"}
+    out = [f"<p>DealerPulse is built from <b>{c['components']} cooperating components</b>: <b>{c['deterministic']} engine stages</b> (plain code), <b>{c['workflows']} workflow</b>, "
+           f"<b>{c['llm_skills']} AI skills</b> (one GPT-4o call each), <b>{c['llm_agents']} AI agent</b>, and a tool server. Only <b>{c['llm_powered']} use a language model</b>, "
+           f"and only <b>{c['llm_agents']} decides its own next step</b>. The rest are deterministic code, so the decisions that matter (eligibility, consent, suppression, scoring, "
+           "routing, approval) never depend on a model's judgment.</p>"
+           "<p class='cap'><b>What 'agent' means here:</b> software that chooses its own next step. Only the Dealer Copilot does. The engine stages are called stages, not agents: "
+           "they are fixed code that gives the same output for the same input (deterministic), so no model is involved.</p>",
+           tiles([("Components", str(c["components"]), "stages, skills, 1 agent, tools"), ("Use an LLM", str(c["llm_powered"]), f"{c['llm_agents']} AI agent + {c['llm_skills']} AI skills"),
+                  ("Engine stages", str(c["deterministic"]), "fixed, tested code, no LLM"), ("Tools exposed", str(c["copilot_tools"] + c["mcp_tools"]), f"{c['copilot_tools']} copilot + {c['mcp_tools']} MCP"),
                   ("Can act alone", str(c["autonomous_write_actions"]), "none contacts or approves")]),
+           '<div class="card"><b>Why this matters:</b> an AI agent is useful because it is flexible, and risky for the same reason. DealerPulse gives each job to the kind of '
+           "component that suits it: exact code where a wrong answer has a cost, a language model where a wrong answer is cheap to catch, and a person where someone has to be accountable.</div>",
+           "<h3>The story: how the components take a machine to a decision</h3>"
+           + table([dict(zip(["Chapter", "Components", "What happens", "Why it is built this way"], row)) for row in story.CHAPTERS]),
            "<h3>How they work together</h3>" + dot(diagrams.agent_map()),
-           '<p class="cap">Colours: blue deterministic · amber workflow · purple LLM skill · green LLM agent · grey tool server and scripted dialogue. Dashed lines are optional or on-request.</p>',
+           '<p class="cap">Colours: blue engine stage · amber workflow · purple AI skill · green AI agent · grey tool server. Dashed lines are optional or on-request.</p>',
            "<h3>Agent roster</h3>"]
     for a in ac.AGENTS:
         body = (f"<p>{e(a['role'])}</p><p><b>Autonomy:</b> {e(a['autonomy'])}<br><b>Inputs:</b> {e(a['inputs'])}<br><b>Outputs:</b> {e(a['outputs'])}<br>"
                 f"<b>Tools it can use:</b> {e(a['tools'])}<br><b>Guardrails:</b> {e(a['guardrails'])}<br><b>Human oversight:</b> {e(a['human'])}</p>"
                 f"<p class='muted'>Code: <code>{e(a['code'])}</code></p>")
         out.append(_details(f"{ic[a['kind']]} <b>{e(a['id'])} · {e(a['name'])}</b> · {e(ac.KIND[a['kind']])} · {e(a['model'])}", body, open_=a["kind"] == "AGENT"))
+    out.append("<h3>What each one does, and what data it touches</h3>" + table([{"Agent": f"{a['id']} {a['name']}", "Type": ac.KIND[a["kind"]], "Actions": story.ACTIONS[a["id"]],
+               "Reads": story.DATA_PATH[a["id"]][0], "How it moves through the data": story.DATA_PATH[a["id"]][1], "Produces": story.DATA_PATH[a["id"]][2]} for a in ac.AGENTS]))
+    out.append("<h3>Rules engine or agent: what is the same, what is different</h3><p>The Rules Engine (A4) and the Dealer Copilot (A12) sit at opposite ends. "
+               "Comparing them shows why they are kept apart.</p>" + table([dict(zip(["", "Rules Engine (A4)", "AI agent (Dealer Copilot, A12)"], row)) for row in story.COMPARE])
+               + "<p><b>What they share</b></p><ul>" + "".join(f"<li>{_md(x)}</li>" for x in story.SHARED) + "</ul>")
     out.append("<h3>What each agent is allowed to do</h3>" + table([{"Agent": f"{a['id']} {a['name']}", **dict(zip(ac.PERMISSIONS_COLS, ac.PERMISSIONS[a['id']]))} for a in ac.AGENTS]))
     out.append("<p><b>No agent can contact a customer, and none can approve a lead on its own.</b> Approval always comes from a person, enforced in the data layer, "
                "so a different screen or tool cannot skip it.</p>")
     out.append("<h3>How many are deployed, and where</h3>" + table([{"Components": a, "Where they run": b, "How they start": c_, "Instances": d} for a, b, c_, d in ac.DEPLOYMENT])
                + "<p class='cap'>This is a single-machine prototype: nothing is deployed as a separate service. The dashboard process hosts the pipeline and the LLM features; "
-                 "the workflow, tool server and voice copilot run on demand.</p>")
+                 "the workflow and tool server run on demand.</p>")
     out.append("<h3>One request, step by step</h3>" + table([{"Step": a, "Who": b, "What happens": c_} for a, b, c_ in ac.COLLAB]))
     usage = av.live_usage(store, r.cfg)
     out.append("<h3>Evidence from the running system</h3>" + (table(usage) if len(usage) else "<p class='muted'>No GPT-4o calls recorded yet in this snapshot.</p>")
                + table(av.safety_by_agent(r)))
+    out.append("<h3>Why this design is the point</h3><ul>" + "".join(f"<li>{_md(x)}</li>" for x in story.IMPORTANCE) + "</ul>")
     return "".join(out)
 
 
@@ -333,4 +335,4 @@ APPEND = {"architecture": about_architecture, "agents": about_agents, "schema": 
           "machines": leads_machines, "score-eval": eval_score, "llm-eval": eval_llm, "cost": eval_cost, "risks": eval_risks}
 REPLACE = {"dq": leads_dq}
 PREPEND = {"confidence": eval_confidence}
-BLOCK_AFTER = {"hitl": hitl_principles}
+BLOCK_AFTER: dict = {}

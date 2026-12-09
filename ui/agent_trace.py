@@ -10,7 +10,7 @@ import html
 import streamlit as st
 
 KIND_ICON = {"DET": "⚙️", "FLOW": "🔀", "SKILL": "✍️", "AGENT": "🤖", "TOOLS": "🧰", "HUMAN": "🧑"}
-KIND_LABEL = {"DET": "Deterministic", "FLOW": "Workflow", "SKILL": "LLM skill", "AGENT": "LLM agent", "TOOLS": "Tool", "HUMAN": "Human"}
+KIND_LABEL = {"DET": "Engine stage", "FLOW": "Workflow", "SKILL": "AI skill", "AGENT": "AI agent", "TOOLS": "Tool", "HUMAN": "Human"}
 
 TOOL_AGENT = {"list_leads": "Lead Ranker", "get_lead": "Lead Explainer", "machine_decision": "Decision Lookup",
               "machine_context": "Evidence Lookup", "portfolio_summary": "Portfolio Summary"}

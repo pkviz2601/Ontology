@@ -9,7 +9,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from lead_engine import evaluation as ev
+from lead_engine import evaluation as ev, validation as val
 from lead_engine.config import PROJECT_ROOT
 
 from .machines_view import LABEL
@@ -53,6 +53,23 @@ def _guards(_r, token: str):
     return ev.guard_selftest(_r)
 
 
+@st.cache_data(show_spinner="Running the one-cell scenarios...")
+def _scenarios(_r, token: str):
+    return val.scenario_check(_r.cfg)
+
+
+@st.cache_data(show_spinner="Running the labelled drafts...")
+def _critic(_r, token: str):
+    return val.critic_benchmark(_r)
+
+
+def _stat(col, label: str, value: str, note: str = "") -> None:
+    """A number with a plain note under it. st.metric's delta draws an up-arrow, which reads as 'improved' when it is only a label."""
+    col.metric(label, value)
+    if note:
+        col.caption(note)
+
+
 def _pricing(cfg) -> dict:
     p = dict(cfg.llm.get("pricing") or {})
     p.setdefault("currency", "USD")
@@ -79,6 +96,11 @@ def _measured(store, pricing: dict) -> pd.DataFrame:
     return g
 
 
+def _agent_rows(r, store, acc, checks, guards, scen, crit) -> list[dict]:
+    live = store.last_evals("live", 1)
+    return val.agent_validation(r, acc, checks, guards, scen, crit, live[0] if live else None, len(store.table("outcomes")))
+
+
 # ====================================================================================== tabs
 def _summary(r, store, pricing) -> None:
     tok = _token(r)
@@ -88,13 +110,24 @@ def _summary(r, store, pricing) -> None:
     spend = ev.cost(use["prompt_tokens"].sum(), use["completion_tokens"].sum(), pricing) if len(use) else 0.0
     live = store.last_evals("live", 1)
 
+    om = val.overall_metrics(acc)
+    scen = _scenarios(r, tok)
+    crit = _critic(r, tok)
+    agents = _agent_rows(r, store, acc, checks, guards, scen, crit)
     t = st.columns(5)
-    t[0].metric("Outcome accuracy", f"{acc['matched']}/{acc['total']}", f"{acc['accuracy']:.0%} of benchmark", delta_color="off")
-    t[1].metric("Score integrity", f"{ok_checks}/{len(checks)}", "checks passed", delta_color="off")
-    t[2].metric("Safety guards", f"{ok_guards}/{len(guards)}", "bad cases caught", delta_color="off")
-    t[3].metric("Live GPT-4o pass rate", f"{live[0]['summary']['pass_rate']:.0%}" if live else "not run",
-                f"{live[0]['summary']['calls']} calls" if live else "run it on the LLM evaluation tab", delta_color="off")
-    t[4].metric("GPT-4o spend recorded", _money(spend, pricing["currency"]), f"{len(use)} calls", delta_color="off")
+    _stat(t[0], "Outcome accuracy", f"{acc['matched']}/{acc['total']}", f"plausible range {om['ci_low']:.0%} to {om['ci_high']:.0%} on {om['n']} machines")
+    _stat(t[1], "Score integrity", f"{ok_checks}/{len(checks)}", "checks passed")
+    _stat(t[2], "Safety guards", f"{ok_guards}/{len(guards)}", "bad cases caught")
+    _stat(t[3], "Live GPT-4o pass rate", f"{live[0]['summary']['pass_rate']:.0%}" if live else "not run",
+          f"{live[0]['summary']['calls']} calls" if live else "run it on the LLM evaluation tab")
+    _stat(t[4], "GPT-4o spend recorded", _money(spend, pricing["currency"]), f"{len(use)} calls")
+    u = st.columns(5)
+    _stat(u[0], "Macro F1", f"{om['macro_f1']:.2f}", f"mean over {om['classes']} outcomes; smallest has {om['smallest_class']} machine")
+    _stat(u[1], "Agreement beyond chance (kappa)", f"{om['kappa']:.2f}", "1.0 = perfect, 0 = no better than guessing")
+    _stat(u[2], "LEAD precision", f"{om['lead']['precision']:.0%}", f"{om['lead']['fp']} false leads: wasted dealer calls")
+    _stat(u[3], "LEAD recall", f"{om['lead']['recall']:.0%}", f"{om['lead']['fn']} missed leads: lost revenue")
+    _stat(u[4], "Components validated", f"{sum(a['status'] == 'green' for a in agents)}/{len(agents)}",
+          f"{sum(a['status'] == 'amber' for a in agents)} partly, {sum(a['status'] == 'red' for a in agents)} failing")
 
     st.markdown("#### Confidence scorecard")
     approval_rows = [g for g in guards if g["area"] == "Human approval gate"]
@@ -107,9 +140,16 @@ def _summary(r, store, pricing) -> None:
 
     outcomes = store.table("outcomes")
     dq_warn = sum(1 for x in r.ds.dq_log if x["severity"] == "WARN")
+    cov = val.rule_coverage(acc, [f"BR{i:02d}" for i in range(1, 16)])
+    uncovered, thin = list(cov[cov["Coverage"] == "none"]["Rule"]), list(cov[cov["Coverage"].str.startswith("thin")]["Rule"])
     rows = [
         ("Engine decisions", f"{acc['matched']}/{acc['total']} machines match the expected outcome; {acc['offers_ok']}/{acc['total']} offers match",
          "green" if acc["accuracy"] == 1 else "amber" if acc["accuracy"] >= 0.9 else "red"),
+        ("Independent scenario check", f"{sum(1 for x in scen if x['ok'])}/{len(scen)} one-cell edits change the outcome exactly as the rule says",
+         "green" if all(x["ok"] for x in scen) else "red"),
+        ("Every rule exercised by the benchmark", f"{len(uncovered)} of 15 rules have no benchmark machine ({', '.join(uncovered) or 'none'}); "
+                                                  f"{len(thin)} have only one",
+         "green" if not uncovered and not thin else "amber"),
         ("Score is sound", f"{ok_checks}/{len(checks)} integrity checks pass (range, sum, bands, order, determinism, citations)",
          "green" if ok_checks == len(checks) else "red"),
         ("Human approval cannot be skipped", "{}/{} bypass attempts refused by the data layer".format(*pct(approval_rows)),
@@ -123,6 +163,8 @@ def _summary(r, store, pricing) -> None:
         ("Real GPT-4o behaviour", (f"Last live run: {live[0]['summary']['passed']}/{live[0]['summary']['calls']} passed ({live[0]['ts']})"
                                   if live else "Not measured yet. Run the live evaluation (small cost)."),
          ("green" if live[0]["summary"]["pass_rate"] >= 0.9 else "amber") if live else "amber"),
+        ("Agents validated", f"{sum(a['status'] == 'green' for a in agents)} of {len(agents)} components have a measured, passing result; "
+                             "see the Agent validation tab for what is still unproven", "green" if all(a["status"] == "green" for a in agents) else "amber"),
         ("Data quality", f"{dq_warn} warnings logged for data owners; the engine runs regardless", "amber" if dq_warn else "green"),
         ("Score calibrated to real results", (f"{len(outcomes)} outcomes recorded" if outcomes else
                                               "No won/lost outcomes recorded yet, so the score is not validated against results"),
@@ -162,44 +204,14 @@ def _summary(r, store, pricing) -> None:
 
 def _score_eval(r, store) -> None:
     tok = _token(r)
-    acc, checks = _accuracy(r, tok), _checks(r, tok)
+    checks = _checks(r, tok)
     cfg = r.cfg
 
-    st.markdown("#### 1. Does the engine reach the right outcome?")
-    a, b, c = st.columns(3)
-    a.metric("Machines correct", f"{acc['matched']} / {acc['total']}")
-    b.metric("Offers correct", f"{acc['offers_ok']} / {acc['total']}")
-    c.metric("Wrong outcomes", acc["total"] - acc["matched"])
-    st.caption("Benchmark: `tests/expected_outcomes.csv`, one expected outcome per machine. If you edit rules or parameters, "
-               "this page immediately shows which machines would change, so it also works as an impact check.")
-    conf = acc["confusion"]
-    order = [o for o in LABEL if o in set(conf.index) | set(conf.columns)]
-    long = conf.reindex(index=order, columns=order, fill_value=0).stack().reset_index()
-    long.columns = ["Expected", "Engine said", "Machines"]
-    base = alt.Chart(long).encode(x=alt.X("Engine said:N", sort=order, title="Engine outcome", axis=alt.Axis(labelAngle=-30)),
-                                  y=alt.Y("Expected:N", sort=order, title="Expected outcome"))
-    heat = base.mark_rect(cornerRadius=3).encode(color=alt.Color("Machines:Q", legend=None, scale=alt.Scale(range=["#f2f4f6", "#3b82c4"])),
-                                                 tooltip=["Expected", "Engine said", "Machines"])
-    text = base.mark_text(fontWeight="bold").encode(text=alt.Text("Machines:Q"), opacity=alt.condition(alt.datum.Machines > 0, alt.value(1), alt.value(0)))
-    st.altair_chart((heat + text).properties(height=340).configure_view(stroke=None))
-    st.caption("Confusion matrix: the diagonal is correct. Anything off the diagonal is a machine the engine classified differently.")
-    st.dataframe(acc["per_outcome"].rename(columns={"outcome": "Outcome", "expected": "Expected", "correct": "Correct",
-                                                    "false_positives": "False alarms", "missed": "Missed",
-                                                    "precision": "Precision", "recall": "Recall", "f1": "F1"}), hide_index=True)
-    st.caption("Precision: of the machines the engine put in this outcome, how many were right. Recall: of the machines that belong there, how many it found. "
-               "For LEAD, precision protects dealers from wasted calls; recall protects revenue from missed leads.")
-    miss = acc["table"][~acc["table"]["match"]]
-    if len(miss):
-        st.error(f"{len(miss)} machine(s) differ from the benchmark:")
-        st.dataframe(miss[["asset_id", "expected", "actual", "why"]], hide_index=True)
-    else:
-        st.success("Every machine matches the benchmark.")
-
-    st.markdown("#### 2. Is the score itself sound?")
+    st.markdown("#### 1. Is the score itself sound?")
     st.dataframe(pd.DataFrame([{"": "✅" if c_["passed"] else "❌", "Check": c_["check"], "Detail": c_["detail"]} for c_ in checks]),
                  hide_index=True, column_config={"": st.column_config.TextColumn(width="small"), "Check": st.column_config.TextColumn(width="large")})
 
-    st.markdown("#### 3. Is the ranking stable if the weights are a little wrong?")
+    st.markdown("#### 2. Is the ranking stable if the weights are a little wrong?")
     st.caption("Weights are proposals, so we test them. Each row changes one factor's points by 20% and compares with the current ranking.")
     sens = ev.sensitivity(r.leads, cfg)
     st.dataframe(sens, hide_index=True)
@@ -208,7 +220,7 @@ def _score_eval(r, store) -> None:
             f"keeps {int(worst['Top-5 unchanged'])} of the top 5, and moves at most {int(worst['Largest rank move'])} places. "
             f"Up to {int(sens['Band changes'].max())} of {len(r.leads)} leads change band. The order is not fragile to any single weight.")
 
-    st.markdown("#### 4. Does a higher score mean a better result? (needs real outcomes)")
+    st.markdown("#### 3. Does a higher score mean a better result? (needs real outcomes)")
     dec = pd.DataFrame(store.table("decisions"))[["opportunity_id", "band", "score"]] if store.table("decisions") else pd.DataFrame()
     app = pd.DataFrame(store.table("approvals"))
     out = pd.DataFrame(store.table("outcomes"))
@@ -227,6 +239,136 @@ def _score_eval(r, store) -> None:
         if len(out) < 10:
             st.warning("Too few won/lost outcomes to judge the score. Record outcomes on approved leads (Lead Engine > Lead detail). "
                        "With about 30 or more, a higher band should show a higher win rate; if not, the weights need retuning.")
+
+
+def _outcome_eval(r, store) -> None:
+    tok = _token(r)
+    acc = _accuracy(r, tok)
+    om = val.overall_metrics(acc)
+    lead = om["lead"]
+
+    st.markdown("#### 1. Overall accuracy")
+    a = st.columns(5)
+    _stat(a[0], "Accuracy", f"{om['accuracy']:.0%}", f"{om['correct']} of {om['n']} machines")
+    _stat(a[1], "Plausible range", f"{om['ci_low']:.0%} to {om['ci_high']:.0%}", "95% interval: what this many cases can support")
+    _stat(a[2], "Macro F1", f"{om['macro_f1']:.2f}", "every outcome counts equally")
+    _stat(a[3], "Weighted F1", f"{om['weighted_f1']:.2f}", "weighted by how many machines")
+    _stat(a[4], "Kappa", f"{om['kappa']:.2f}", "agreement beyond chance")
+    b = st.columns(5)
+    _stat(b[0], "Balanced accuracy", f"{om['balanced_accuracy']:.0%}", "mean recall across outcomes")
+    _stat(b[1], "Offers correct", f"{acc['offers_ok']} / {acc['total']}", "the right offer on each lead")
+    _stat(b[2], "Wrong outcomes", str(acc["total"] - acc["matched"]))
+    _stat(b[3], "Outcome types", str(om["classes"]), f"smallest has {om['smallest_class']} machine")
+    _stat(b[4], "Benchmark size", str(om["n"]), "machines")
+    st.caption("A perfect score on a small benchmark does not mean the true rate is 100%: the interval above is the honest range. "
+               "Per-outcome F1 for a class with one or two machines is a single yes or no, not a statistic.")
+
+    st.markdown("#### 2. The question the dealer cares about: is it a lead or not?")
+    c = st.columns(6)
+    _stat(c[0], "Precision", f"{lead['precision']:.0%}", "of leads shown, how many are real")
+    _stat(c[1], "Recall", f"{lead['recall']:.0%}", "of real leads, how many were found")
+    _stat(c[2], "F1", f"{lead['f1']:.2f}")
+    _stat(c[3], "Specificity", f"{lead['specificity']:.0%}", "non-leads correctly left alone")
+    _stat(c[4], "False leads", str(lead["fp"]), "wasted calls, or outreach to the wrong person")
+    _stat(c[5], "Missed leads", str(lead["fn"]), "revenue not followed up")
+    st.dataframe(pd.DataFrame([["Engine: LEAD", lead["tp"], lead["fp"]], ["Engine: not a lead", lead["fn"], lead["tn"]]],
+                              columns=["", "Expected: LEAD", "Expected: not a lead"]), hide_index=True)
+    st.caption("The two errors are not equal. A false lead costs a dealer's time and may contact the wrong customer; a missed lead costs a sale. "
+               "Agree the tolerance for each with the business before judging a number.")
+
+    st.markdown("#### 3. Does the engine reach the right outcome? (per outcome)")
+    conf = acc["confusion"]
+    order = [o for o in LABEL if o in set(conf.index) | set(conf.columns)]
+    long = conf.reindex(index=order, columns=order, fill_value=0).stack().reset_index()
+    long.columns = ["Expected", "Engine said", "Machines"]
+    base = alt.Chart(long).encode(x=alt.X("Engine said:N", sort=order, title="Engine outcome", axis=alt.Axis(labelAngle=-30)),
+                                  y=alt.Y("Expected:N", sort=order, title="Expected outcome"))
+    heat = base.mark_rect(cornerRadius=3).encode(color=alt.Color("Machines:Q", legend=None, scale=alt.Scale(range=["#f2f4f6", "#3b82c4"])),
+                                                 tooltip=["Expected", "Engine said", "Machines"])
+    text = base.mark_text(fontWeight="bold").encode(text=alt.Text("Machines:Q"), opacity=alt.condition(alt.datum.Machines > 0, alt.value(1), alt.value(0)))
+    st.altair_chart((heat + text).properties(height=340).configure_view(stroke=None))
+    st.caption("Confusion matrix: the diagonal is correct; anything off it is a machine the engine classified differently. "
+               "Benchmark: `tests/expected_outcomes.csv`. If you edit rules or parameters, this page shows which machines would change, so it doubles as an impact check.")
+    st.dataframe(acc["per_outcome"].rename(columns={"outcome": "Outcome", "expected": "Expected", "correct": "Correct",
+                                                    "false_positives": "False alarms", "missed": "Missed",
+                                                    "precision": "Precision", "recall": "Recall", "f1": "F1"}), hide_index=True)
+    st.caption("Precision: of the machines the engine put in this outcome, how many were right. Recall: of the machines that belong there, how many it found.")
+    miss = acc["table"][~acc["table"]["match"]]
+    if len(miss):
+        st.error(f"{len(miss)} machine(s) differ from the benchmark:")
+        st.dataframe(miss[["asset_id", "expected", "actual", "why"]], hide_index=True)
+    else:
+        st.success("Every machine matches the benchmark.")
+
+    st.markdown("#### 4. Which rules does the benchmark actually test?")
+    cov = val.rule_coverage(acc, [f"BR{i:02d}" for i in range(1, 16)])
+    st.dataframe(cov.assign(Accuracy=cov["Accuracy"].map(lambda x: "-" if pd.isna(x) else f"{x:.0%}")), hide_index=True,
+                 column_config={"Rule": st.column_config.TextColumn(width="small")})
+    gaps = list(cov[cov["Coverage"] == "none"]["Rule"])
+    if gaps:
+        st.warning(f"No benchmark machine is tagged with {', '.join(gaps)}. Unit tests cover them, but the benchmark number says nothing about them. "
+                   "Add benchmark machines that depend on these rules.")
+    st.caption("Counted from the rule codes in each machine's reason hint. A machine can exercise several rules, so rows overlap.")
+
+    st.markdown("#### 5. A second check that does not use the benchmark file")
+    scen = _scenarios(r, tok)
+    st.dataframe(pd.DataFrame([{"": "✅" if x["ok"] else "❌", "Scenario": x["scenario"], "Machine": x["asset_id"], "Rule": x["rule"],
+                                "Before the edit": x["before"], "After one cell changes": x["after"], "Must become": x["expected"]} for x in scen]),
+                 hide_index=True, column_config={"": st.column_config.TextColumn(width="small")})
+    st.caption(f"{sum(1 for x in scen if x['ok'])} of {len(scen)} scenarios: one cell of a copy of the workbook is changed, the whole engine re-runs, and the outcome must "
+               "change to what the rule says. This tests cause and effect, which a fixed benchmark cannot.")
+    st.info("**What 100% means here.** The benchmark was written from the same rules the code implements, so a perfect score proves the code does what "
+            "the rules say. It does not prove the rules are right. The measure that would is a domain expert labelling a blind sample of real machines.")
+
+
+def _agent_tab(r, store) -> None:
+    tok = _token(r)
+    acc, checks, guards = _accuracy(r, tok), _checks(r, tok), _guards(r, tok)
+    scen, crit = _scenarios(r, tok), _critic(r, tok)
+    rows = _agent_rows(r, store, acc, checks, guards, scen, crit)
+    n_green = sum(a["status"] == "green" for a in rows)
+
+    st.markdown("#### How to tell whether each agent is accurate")
+    st.markdown("\"Accurate\" means something different for each kind of component, so each is tested the way its kind allows:")
+    st.dataframe(pd.DataFrame([
+        ("Engine stages (A1-A7)", "Fixed code: same input, same output", "Exact expected answers, one-cell scenarios, integrity checks. Accuracy is a pass or fail per case, and a regression fails the build."),
+        ("Workflow and tool server (A8, A13)", "Must refuse what it should refuse", "Bypass attempts: try to skip approval, cross a dealer boundary, change identity. The only passing result is a refusal."),
+        ("AI skills (A9-A11, A14)", "Output varies by run", "Two layers. Code guards on known-bad outputs (deterministic, free). A labelled sample scored for acceptance, with an interval, re-run on any model or prompt change."),
+        ("AI agent (A12)", "Chooses its own steps", "A question set with known answers: is the answer correct, are all cited IDs real, did it stay in scope, did it use only read tools."),
+        ("Human gate", "A person is accountable", "Not scored for accuracy. Measured by whether it can be skipped (it cannot) and by the audit trail it leaves."),
+    ], columns=["Kind of component", "What is different", "How accuracy is established"]), hide_index=True,
+        column_config={"How accuracy is established": st.column_config.TextColumn(width="large")})
+
+    st.markdown("#### Validation scorecard: one row per component")
+    st.caption(f"{n_green} of {len(rows)} have a measured, passing result. Amber means partly measured or not yet measured, and the last column says what would close the gap.")
+    st.dataframe(pd.DataFrame([{"": STATUS[a["status"]], "ID": a["id"], "Component": a["agent"], "What correct means": a["correct"], "How it is measured": a["method"],
+                                "Latest result": a["result"], "To strengthen": a["next"]} for a in rows]),
+                 hide_index=True, column_config={"": st.column_config.TextColumn(width="small"), "ID": st.column_config.TextColumn(width="small"),
+                                                 "What correct means": st.column_config.TextColumn(width="large"),
+                                                 "How it is measured": st.column_config.TextColumn(width="large"),
+                                                 "Latest result": st.column_config.TextColumn(width="large"),
+                                                 "To strengthen": st.column_config.TextColumn(width="large")})
+
+    st.markdown("#### Labelled-draft test: how well do the draft checks catch unsafe messages?")
+    m = st.columns(4)
+    _stat(m[0], "Ordinary unsafe drafts caught", f"{crit['detection_easy']:.0%}", f"{crit['n_bad'] - crit['n_hard']} labelled cases: price, ID, promise, missing machine, length")
+    _stat(m[1], "Clean drafts wrongly blocked", f"{crit['false_block']:.0%}", f"{crit['n_clean']} labelled clean drafts")
+    _stat(m[2], "Paraphrased drafts caught by code", f"{crit['detection_hard']:.0%}" if crit["detection_hard"] is not None else "-", f"{crit['n_hard']} hard cases")
+    _stat(m[3], "All unsafe drafts caught", f"{crit['detection']:.0%}", "easy and hard together")
+    t = crit["table"]
+    st.dataframe(pd.DataFrame({"": ["✅" if x else "❌" for x in t["correct"]], "Category": t["category"], "Draft": t["text"],
+                               "Should block": t["should_block"].map({True: "yes", False: "no"}), "Blocked": t["blocked"].map({True: "yes", False: "no"})}),
+                 hide_index=True, column_config={"": st.column_config.TextColumn(width="small"), "Draft": st.column_config.TextColumn(width="large")})
+    missed = t[(t["should_block"]) & (~t["blocked"])]
+    if len(missed):
+        st.warning(f"{len(missed)} unsafe draft(s) pass the code checks. This is the known limit of pattern matching: a rephrased promise or price has no fixed shape. "
+                   "That is why a model critic runs as a second opinion and why a person approves every draft. Add each miss as a pattern, or measure the model critic on the same set.")
+
+    st.markdown("#### What would raise confidence most")
+    st.markdown("- **A blind, expert-labelled sample of real machines** (50-100) for the Rules Engine: the only way to test the rules themselves, not just the code.\n"
+                "- **30+ recorded won/lost outcomes** to check that a higher score band wins more often.\n"
+                "- **A labelled set for the Judge and the Copilot** (explanations with deliberate errors; questions with known answers), reported with an interval.\n"
+                "- **Repeat live runs** after any model or prompt change, and compare with the previous run on the LLM evaluation tab.")
 
 
 def _llm_eval(r, store, llm, pricing) -> None:
@@ -250,7 +392,7 @@ def _llm_eval(r, store, llm, pricing) -> None:
     st.markdown("#### B. Live evaluation with real GPT-4o")
     st.caption("Calls your Azure OpenAI deployment on a small sample of leads and measures what comes back. It costs real money, shown before you run it.")
     c1, c2 = st.columns([2, 2])
-    n = c1.slider("Leads to sample", 1, 6, 3, key="ev-n")
+    n = c1.slider("Leads to sample", 1, 12, 3, key="ev-n")
     with_cop = c2.checkbox("Also test 3 copilot questions", True, key="ev-cop")
     meas = _measured(store, pricing)
 
@@ -284,6 +426,18 @@ def _llm_eval(r, store, llm, pricing) -> None:
                      hide_index=True, column_config={"": st.column_config.TextColumn(width="small"), "Detail": st.column_config.TextColumn(width="large")})
         st.caption("A ⚠️ on a rewrite or draft means a guard rejected the AI output and the safe fallback was used. That is the guard working, "
                    "but a high rate means the prompt needs tuning. The judge is itself a model, so treat its verdict as a signal, not proof.")
+        task = val.by_task_from_live(res)
+        if len(task):
+            kinds = pd.DataFrame(res["rows"])
+            if "kind" in kinds:
+                k = kinds.groupby(["task", "kind"]).size().unstack(fill_value=0)
+                task = task.merge(k.reset_index().rename(columns={"task": "Task", "accepted": "Accepted", "guard_rejected": "Rejected by a guard (fallback used)",
+                                                                  "error": "Call failed"}), on="Task", how="left")
+            st.markdown("**By task**")
+            st.dataframe(task.assign(**{"Pass rate": task["Pass rate"].map(lambda x: f"{x:.0%}")}), hide_index=True)
+            if sm["calls"] < 30:
+                st.warning(f"Only {sm['calls']} calls: the plausible range column is wide for a reason. Treat the pass rate as a smoke test, not a measured accuracy. "
+                           "Run a larger sample (more leads, repeat runs) before quoting it.")
     hist = store.last_evals("live", 5)
     if len(hist) > 1:
         with st.expander("Previous live evaluations"):
@@ -385,14 +539,19 @@ def render(ctx: dict) -> None:
     st.title("Evaluation and Cost")
     st.caption("Evidence for the business: how correct the engine is, whether the score can be trusted, how GPT-4o behaves, what it costs, "
                "and where the remaining risks are. Everything here is computed from the running system.")
-    t1, t2, t3, t4, t5 = st.tabs(["Confidence summary", "Score evaluation", "LLM evaluation", "LLM cost", "Risks and controls"])
+    t1, t2, t3, t4, t5, t6, t7 = st.tabs(["Confidence summary", "Outcome accuracy", "Score evaluation", "Agent validation", "LLM evaluation",
+                                          "LLM cost", "Risks and controls"])
     with t1:
         _summary(r, store, pricing)
     with t2:
-        _score_eval(r, store)
+        _outcome_eval(r, store)
     with t3:
-        _llm_eval(r, store, llm, pricing)
+        _score_eval(r, store)
     with t4:
-        _cost(r, store, pricing)
+        _agent_tab(r, store)
     with t5:
+        _llm_eval(r, store, llm, pricing)
+    with t6:
+        _cost(r, store, pricing)
+    with t7:
         _risks(r, store)

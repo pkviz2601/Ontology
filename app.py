@@ -3,7 +3,7 @@
 Run:  streamlit run app.py
 Keys: .env (see .env.example) or .streamlit/secrets.toml with the same names.
 
-Pages:  About Project -> Lead Engine -> Human in the Loop -> Live Demo -> Evaluation and Cost
+Pages:  About Project (incl. Human in the Loop) -> Lead Engine -> Live Demo -> Evaluation and Cost
 
 This file is only the entrypoint: page configuration, secrets, navigation. The shared state -
 the cached engine run, the store, the LLM, the acting identity and the sidebar that controls
@@ -26,7 +26,7 @@ try:
 except Exception:  # no secrets file
     pass
 
-from ui import (about_page, evaluation_page, human_loop_page, lead_engine_page,  # noqa: E402
+from ui import (about_page, evaluation_page, lead_engine_page,  # noqa: E402
                 live_demo_page, portal, runtime)
 
 portal.inject_css()
@@ -37,8 +37,6 @@ pages = [
             url_path="about", default=True),
     st.Page(lambda: lead_engine_page.render(ctx), title="Lead Engine", icon=":material/leaderboard:",
             url_path="lead-engine"),
-    st.Page(lambda: human_loop_page.render(ctx), title="Human in the Loop", icon=":material/how_to_reg:",
-            url_path="human-in-the-loop"),
     st.Page(lambda: live_demo_page.render(ctx), title="Live Demo", icon=":material/play_circle:",
             url_path="live-demo"),
     st.Page(lambda: evaluation_page.render(ctx), title="Evaluation and Cost", icon=":material/query_stats:",

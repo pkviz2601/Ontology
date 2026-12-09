@@ -5,8 +5,8 @@ from ui import agents_content as ac
 def test_counts_match_the_roster_and_the_code():
     """`c["components"] == len(ac.AGENTS)` alone is a tautology - counts() returns that length."""
     c = ac.counts()
-    assert len(ac.AGENTS) == 15
-    assert c["components"] == 15
+    assert len(ac.AGENTS) == 14
+    assert c["components"] == 14
     assert c["llm_powered"] == 5 and c["llm_agents"] == 1 and c["llm_skills"] == 4
     assert c["mcp_tools"] == 6 and c["copilot_tools"] == 5 and c["workflow_nodes"] == 5
 
@@ -27,6 +27,14 @@ def test_no_agent_may_contact_a_customer_or_approve_alone():
         assert not perms[contact].startswith("Y"), aid
         assert not perms[approve].startswith("Y"), aid
     assert ac.counts()["autonomous_write_actions"] == 0
+
+
+def test_story_data_and_actions_cover_every_agent():
+    from ui import agents_story as st_
+    ids = {a["id"] for a in ac.AGENTS}
+    assert set(st_.DATA_PATH) == ids and set(st_.ACTIONS) == ids
+    assert all(len(v) == 3 and all(v) for v in st_.DATA_PATH.values())
+    assert {x.strip() for _, who, _, _ in st_.CHAPTERS for x in who.split("·")} == ids
 
 
 def test_llm_agents_are_exactly_those_that_call_the_model():

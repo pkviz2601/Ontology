@@ -128,7 +128,7 @@ def layered_architecture() -> str:
   compound=true; node [fontsize=10];
   subgraph cluster_ui {{ label="1 Presentation"; style="rounded,filled"; fillcolor="#f4f7fb"; color="#5b6b7a"; fontsize=11;
     app [label="app.py\nrouter + sidebar", fillcolor="{BLUE}"];
-    pages [label="ui/ pages\nAbout Project · Lead Engine · Human in the Loop", fillcolor="{BLUE}"]; }}
+    pages [label="ui/ pages\nAbout Project (incl. Human in the Loop) · Lead Engine", fillcolor="{BLUE}"]; }}
   subgraph cluster_orch {{ label="2 Orchestration"; style="rounded,filled"; fillcolor="#fbf7ee"; color="#b07d00"; fontsize=11;
     wf [label="workflow.py\nLangGraph + approval interrupt", fillcolor="{AMBER}"];
     mcp [label="mcp_server.py\nguarded MCP tools", fillcolor="{AMBER}"];
@@ -193,7 +193,7 @@ def agent_map() -> str:
     return "digraph G {" + _BASE % "LR" + f'''
   compound=true; node [fontsize=10];
   xl [label="Excel workbook", shape=cylinder, fillcolor="{GREY}"];
-  subgraph cluster_p {{ label="Deterministic pipeline (no LLM)"; style="rounded,dashed"; color="#5b6b7a"; fontsize=11;
+  subgraph cluster_p {{ label="Engine stages"; style="rounded,dashed"; color="#5b6b7a"; fontsize=11;
     a1 [label="A1 Data Steward", fillcolor="{det}"]; a2 [label="A2 Ontology Builder", fillcolor="{det}"];
     a3 [label="A3 Signal Correlator", fillcolor="{det}"]; a4 [label="A4 Rules Engine", fillcolor="{det}"];
     a5 [label="A5 Scoring Agent", fillcolor="{det}"]; a6 [label="A6 Explainer", fillcolor="{det}"]; }}
@@ -203,12 +203,12 @@ def agent_map() -> str:
     a9 [label="A9 Explanation Rewriter", fillcolor="{skill}"]; a10 [label="A10 Customer Draft Writer", fillcolor="{skill}"];
     a11 [label="A11 Explanation Judge", fillcolor="{skill}"]; a12 [label="A12 Dealer Copilot\\n(tool-calling agent)", fillcolor="{agent}", penwidth=2]; }}
   a8 [label="A8 Lead Workflow\\n(LangGraph + interrupt)", fillcolor="{flow}"];
-  a13 [label="A13 MCP Tool Server\\n(6 tools)", fillcolor="{tools}"]; a14 [label="A14 Voice Copilot\\n(scripted, no LLM)", fillcolor="{tools}"];
+  a13 [label="A13 MCP Tool Server\\n(6 tools)", fillcolor="{tools}"];
   xl -> a1 -> a2 -> a3 -> a4 -> a5 -> a6;
   a6 -> hum [label="lead + explanation"]; hum -> a7 [label="approve / reject + reason"];
   a6 -> a9 [style=dashed, label="on request"]; a6 -> a10 [style=dashed]; a6 -> a11 [style=dashed];
   a9 -> hum [style=dashed, label="text only"]; a10 -> hum [style=dashed, label="draft to edit"]; a11 -> hum [style=dashed, label="verdict"];
   a12 -> a2 [style=dashed, label="5 read-only tools", constraint=false];
   a8 -> a4 [label="same functions", style=dotted, constraint=false]; a8 -> hum [label="pauses here"];
-  a14 -> a13 [label="calls"]; a13 -> a7 [label="write tools\\n(confirmed)", style=dashed]; a13 -> a4 [style=dotted, constraint=false];
+  a13 -> a7 [label="write tools\\n(confirmed)", style=dashed]; a13 -> a4 [style=dotted, constraint=false];
 }}'''

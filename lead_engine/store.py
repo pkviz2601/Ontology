@@ -1,7 +1,7 @@
 """Step 7b-8: persist decisions, human approvals, outcomes and review tasks in SQLite.
 
 Three properties this module is responsible for, because it is the one place every caller passes
-through (dashboard, MCP tool server, LangGraph workflow, voice agent, a direct call):
+through (dashboard, MCP tool server, LangGraph workflow, a direct call):
 
 1. Business rules that guard a write are enforced HERE, not only in the UI or in a tool. BR03 lived
    in the UI and in the MCP tool, and the workflow had no check at all.

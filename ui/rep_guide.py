@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from . import story_content
 from .diagrams import AMBER, BLUE, GREEN, GREY, RED, _BASE
 
 FLOW = "digraph G {" + _BASE % "LR" + f'''
@@ -226,7 +227,7 @@ def _service_manager(ctx: dict) -> None:
                 help="A condition inside active base warranty goes to the warranty team, not to sales.")
     k[2].metric("Other reviews (BR01, BR02, BR14)", sum(1 for d in rev if d.outcome == "REVIEW"))
     st.markdown("#### What you do")
-    st.markdown("1. Open **Human in the Loop** and read the list of review tasks. Each shows the machine, customer and reason.\n"
+    st.markdown("1. Open **About Project > Human in the Loop** and read the list of review tasks. Each shows the machine, customer and reason.\n"
                 "2. Decide what is wrong: ownership mismatch, wrong dealer, warranty versus customer-pay, unclear subsystem, consent.\n"
                 "3. Fix it at the source (the dealer or customer record), then re-run the engine. The machine may then become a lead or be suppressed.")
     if rev:
@@ -300,9 +301,16 @@ def _account_manager(ctx: dict) -> None:
 
 
 def render(ctx: dict) -> None:
+    st.subheader("The story of one lead")
+    st.markdown("DealerPulse has one rule for everyone: **the engine proposes, a person decides**. This is how a lead moves from "
+                "a messy extract to a recorded outcome, and who owns each step.")
+    st.graphviz_chart(story_content.lead_flow_dot())
+    st.dataframe(pd.DataFrame(story_content.LEAD_FLOW, columns=["Step", "Role", "What they do", "What they must not do", "Hands off to"]),
+                 hide_index=True, width="stretch",
+                 column_config={c: st.column_config.TextColumn(width="large") for c in ("What they do", "What they must not do", "Hands off to")})
+    st.caption("Why the person matters more than the rules or the agents is on the **Human in the Loop** tab.")
     st.subheader("Who does what")
-    st.markdown("DealerPulse has one rule for everyone: **the engine proposes, a person decides**. Pick a role to see what that "
-                "person reads, what they can decide, and where to do it. Numbers are live.")
+    st.markdown("Pick a role to see what that person reads, what they can decide, and where to do it. Numbers are live.")
     st.dataframe(pd.DataFrame(ROLES, columns=["Role", "In one line", "What they do", "Where in the app", "Built into the app?"]),
                  hide_index=True, width="stretch",
                  column_config={c: st.column_config.TextColumn(width="large") for c in ("In one line", "What they do", "Where in the app")})
