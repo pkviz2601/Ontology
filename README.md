@@ -30,16 +30,6 @@ Dealers receive aftersales signals from many systems: telematics alerts, repair 
         ─► score 0-100 ─► plain-English explanation ─► HUMAN APPROVES ─► ranked list per dealer
 ```
 
-> **The LLM never decides.** Eligibility, consent, suppression, scoring and routing are deterministic code. GPT-4o only writes and reviews text, and every output is guarded. No agent can contact a customer or approve a lead on its own.
-
-### Results on the Case1 dataset (as of 3 Nov 2026)
-
-| 🔧 Machines evaluated | 🎯 Leads created | 🏢 Dealers with leads | 👀 Human review tasks | 🛑 Correctly not pursued |
-|:---:|:---:|:---:|:---:|:---:|
-| **40** | **16** | **4** | **6** | **18** |
-
-Zero outreach to restricted customers · all 40 expected outcomes matched · 255 automated tests.
-
 ---
 
 ## 🖼️ Tour of the portal
