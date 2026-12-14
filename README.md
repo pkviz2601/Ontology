@@ -13,8 +13,6 @@
 ![MCP](https://img.shields.io/badge/Tools-MCP-black)
 ![Tests](https://img.shields.io/badge/tests-255-brightgreen)
 
-**[🚀 Open the live portal](https://ontology-lead-fpdahehxcshzapec.eastus-01.azurewebsites.net/)**
-
 <img src="docs/screenshots/lead-engine--01-lead-queue.jpg" alt="DealerPulse lead queue" width="900">
 
 </div>
