@@ -1,14 +1,116 @@
-# Aftersales Lead Engine
+<div align="center">
 
-Capstone 1 - Aftersales Lead Management using Ontology and Agentic AI.
+# 📈 DealerPulse
+### Aftersales Lead Intelligence · Ontology + Agentic AI
 
-An ontology-led, human-approved lead engine. It connects every aftersales signal to the
-machine it concerns, applies the 15 business rules as code, and gives each dealer a ranked,
-explained list of follow-ups that a person approves before any customer is contacted.
+**Turn twelve disconnected extracts into a ranked, explained, dealer-routed list of follow-ups, and let a person approve every one before any customer is contacted.**
 
-On the Case1 trainee dataset (as of 3 Nov 2026) it produces **16 leads** across 4 dealers,
-3 warranty reviews, 3 review tasks, and correctly does not pursue 18 machines, with zero
-outreach to restricted customers.
+[![Live portal](https://img.shields.io/badge/Live_portal-Azure-0078D4?logo=microsoftazure&logoColor=white)](https://ontology-lead-fpdahehxcshzapec.eastus-01.azurewebsites.net/)
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
+![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
+![LangGraph](https://img.shields.io/badge/Workflow-LangGraph-1C3C3C)
+![GPT-4o](https://img.shields.io/badge/AI-Azure_OpenAI_GPT--4o-412991)
+![MCP](https://img.shields.io/badge/Tools-MCP-black)
+![Tests](https://img.shields.io/badge/tests-255-brightgreen)
+
+**[🚀 Open the live portal](https://ontology-lead-fpdahehxcshzapec.eastus-01.azurewebsites.net/)**
+
+<img src="docs/screenshots/lead-engine--01-lead-queue.jpg" alt="DealerPulse lead queue" width="900">
+
+</div>
+
+---
+
+## ✨ The idea in 30 seconds
+
+Dealers receive aftersales signals from many systems: telematics alerts, repair orders, inspections, quotes, contracts, customer conversations. **No single row is a lead.** A lead appears only when evidence about the *same machine* is connected, checked against business rules, and explained.
+
+```
+12 disconnected extracts ─► Ontology (machine-centred graph) ─► 15 business rules as code
+        ─► score 0-100 ─► plain-English explanation ─► HUMAN APPROVES ─► ranked list per dealer
+```
+
+> **The LLM never decides.** Eligibility, consent, suppression, scoring and routing are deterministic code. GPT-4o only writes and reviews text, and every output is guarded. No agent can contact a customer or approve a lead on its own.
+
+### Results on the Case1 dataset (as of 3 Nov 2026)
+
+| 🔧 Machines evaluated | 🎯 Leads created | 🏢 Dealers with leads | 👀 Human review tasks | 🛑 Correctly not pursued |
+|:---:|:---:|:---:|:---:|:---:|
+| **40** | **16** | **4** | **6** | **18** |
+
+Zero outreach to restricted customers · all 40 expected outcomes matched · 255 automated tests.
+
+---
+
+## 🖼️ Tour of the portal
+
+The portal has four pages. Every figure shown is computed by the engine run, not typed text. All data is fictional training data. Click any image to see the full-length page.
+
+### 1 · About Project: the whole story in 14 tabs
+
+A self-documenting page that walks a newcomer from the business problem to the testing assumptions.
+
+| | |
+|---|---|
+| [<img src="docs/screenshots/about--01-objective.jpg" width="440">](docs/screenshots/full/about--01-objective.jpg) **Objective**: the problem (duplicate follow-ups, contacting the wrong customer) and what the dealer gets. | [<img src="docs/screenshots/about--02-solution.jpg" width="440">](docs/screenshots/full/about--02-solution.jpg) **Solution**: how evidence becomes a decision. |
+| [<img src="docs/screenshots/about--03-roles-and-workflows.jpg" width="440">](docs/screenshots/full/about--03-roles-and-workflows.jpg) **Roles and workflows**: who does what, and who must approve. | [<img src="docs/screenshots/about--04-data.jpg" width="440">](docs/screenshots/full/about--04-data.jpg) **Data**: the 12 source sheets and their quality. |
+| [<img src="docs/screenshots/about--05-ontology.jpg" width="440">](docs/screenshots/full/about--05-ontology.jpg) **Ontology**: the machine-centred graph that links every signal. | [<img src="docs/screenshots/about--06-data-schema.jpg" width="440">](docs/screenshots/full/about--06-data-schema.jpg) **Data schema**: tables, keys and relationships. |
+| [<img src="docs/screenshots/about--07-business-rules.jpg" width="440">](docs/screenshots/full/about--07-business-rules.jpg) **Business rules**: BR01 to BR15, each with its reason. | [<img src="docs/screenshots/about--08-scoring.jpg" width="440">](docs/screenshots/full/about--08-scoring.jpg) **Scoring**: the 0-100 score, bands and follow-up targets. |
+| [<img src="docs/screenshots/about--09-architecture.jpg" width="440">](docs/screenshots/full/about--09-architecture.jpg) **Architecture**: components and how they connect. | [<img src="docs/screenshots/about--10-agents.jpg" width="440">](docs/screenshots/full/about--10-agents.jpg) **Agents**: 14 components, only 1 true agent, 0 able to act alone. |
+| [<img src="docs/screenshots/about--11-ai-and-guardrails.jpg" width="440">](docs/screenshots/full/about--11-ai-and-guardrails.jpg) **AI and guardrails**: what GPT-4o does, and what stops it going wrong. | [<img src="docs/screenshots/about--12-human-in-the-loop.jpg" width="440">](docs/screenshots/full/about--12-human-in-the-loop.jpg) **Human in the Loop**: the approval gate that nothing skips. |
+| [<img src="docs/screenshots/about--13-process-and-roi.jpg" width="440">](docs/screenshots/full/about--13-process-and-roi.jpg) **Process and ROI**: the before/after process and the value case. | [<img src="docs/screenshots/about--14-testing-and-assumptions.jpg" width="440">](docs/screenshots/full/about--14-testing-and-assumptions.jpg) **Testing and assumptions**: what is tested and what is assumed. |
+
+### 2 · Lead Engine: the dealer's daily workspace
+
+KPIs for machines evaluated, leads, urgent leads and data-quality findings, then six tabs. Urgent leads are pinned to the top and the rest are ranked by score.
+
+| | |
+|---|---|
+| [<img src="docs/screenshots/lead-engine--01-lead-queue.jpg" width="440">](docs/screenshots/full/lead-engine--01-lead-queue.jpg) **Lead queue**: ranked leads with reason, customer, subsystem and offer. | [<img src="docs/screenshots/lead-engine--02-lead-detail-and-approval.jpg" width="440">](docs/screenshots/full/lead-engine--02-lead-detail-and-approval.jpg) **Lead detail and approval**: evidence with record IDs, GPT-4o rewrite, customer draft, critic, approve or reject. |
+| [<img src="docs/screenshots/lead-engine--03-ask-the-copilot.jpg" width="440">](docs/screenshots/full/lead-engine--03-ask-the-copilot.jpg) **Ask the copilot**: chat over read-only tools, scoped to the dealer, citing record IDs. | [<img src="docs/screenshots/lead-engine--04-all-machines.jpg" width="440">](docs/screenshots/full/lead-engine--04-all-machines.jpg) **All machines**: all 40 decisions, including why 18 were correctly not pursued. |
+| [<img src="docs/screenshots/lead-engine--05-approvals-and-outcomes.jpg" width="440">](docs/screenshots/full/lead-engine--05-approvals-and-outcomes.jpg) **Approvals and outcomes**: the audit ledger of decisions and results. | [<img src="docs/screenshots/lead-engine--06-data-quality.jpg" width="440">](docs/screenshots/full/lead-engine--06-data-quality.jpg) **Data quality**: findings logged while cleaning the extracts. |
+
+### 3 · Live Demo: change one cell, watch the decision change
+
+Five machines cover every kind of answer the engine gives. Five scenarios copy the workbook, change **one cell** and re-run. Each states the outcome it expects, and the test suite fails if the engine stops agreeing.
+
+| | |
+|---|---|
+| [<img src="docs/screenshots/live-demo--01-five-machines.jpg" width="440">](docs/screenshots/full/live-demo--01-five-machines.jpg) **Five machines**: a guided tour of the outcome types. | [<img src="docs/screenshots/live-demo--02-change-the-data.jpg" width="440">](docs/screenshots/full/live-demo--02-change-the-data.jpg) **Change the data**: warranty expiring, repair closing, quote chased, budget declined, unknown consent (fails closed). |
+| [<img src="docs/screenshots/live-demo--03-inject-an-alert.jpg" width="440">](docs/screenshots/full/live-demo--03-inject-an-alert.jpg) **Inject an alert**: a simulated Critical alert jumps to the top (fast lane). | [<img src="docs/screenshots/live-demo--04-time-travel.jpg" width="440">](docs/screenshots/full/live-demo--04-time-travel.jpg) **Time travel**: move the as-of date and watch windows open and close. |
+| [<img src="docs/screenshots/live-demo--05-reset.jpg" width="440">](docs/screenshots/full/live-demo--05-reset.jpg) **Reset**: back to the shipped data; the real workbook is never written to. | |
+
+### 4 · Evaluation and Cost: proof, not promises
+
+| | |
+|---|---|
+| [<img src="docs/screenshots/evaluation--01-confidence-summary.jpg" width="440">](docs/screenshots/full/evaluation--01-confidence-summary.jpg) **Confidence summary**: one view of how far to trust the system. | [<img src="docs/screenshots/evaluation--02-outcome-accuracy.jpg" width="440">](docs/screenshots/full/evaluation--02-outcome-accuracy.jpg) **Outcome accuracy**: engine vs the 40 expected outcomes. |
+| [<img src="docs/screenshots/evaluation--03-score-evaluation.jpg" width="440">](docs/screenshots/full/evaluation--03-score-evaluation.jpg) **Score evaluation**: sanity and sensitivity checks on scoring. | [<img src="docs/screenshots/evaluation--04-agent-validation.jpg" width="440">](docs/screenshots/full/evaluation--04-agent-validation.jpg) **Agent validation**: per-agent checks against their allowed duties. |
+| [<img src="docs/screenshots/evaluation--05-llm-evaluation.jpg" width="440">](docs/screenshots/full/evaluation--05-llm-evaluation.jpg) **LLM evaluation**: guard self-tests and live GPT-4o judging. | [<img src="docs/screenshots/evaluation--06-llm-cost.jpg" width="440">](docs/screenshots/full/evaluation--06-llm-cost.jpg) **LLM cost**: tokens and spend per feature. |
+| [<img src="docs/screenshots/evaluation--07-risks-and-controls.jpg" width="440">](docs/screenshots/full/evaluation--07-risks-and-controls.jpg) **Risks and controls**: what could go wrong and what prevents it. | |
+
+---
+
+## 🧠 Why it is built this way
+
+| Principle | What it means |
+|---|---|
+| **Ontology first** | Everything hangs off the *machine*. Signals are correlated by machine and subsystem over a rolling 45-day window (BR04). |
+| **Rules as code** | BR01 to BR15 are plain, tested functions: gates, suppressions, consent, eligibility. Same data in, same answer out. |
+| **AI where wording matters** | 4 single-call GPT-4o skills (rewrite, draft, judge, critic) and 1 tool-using copilot. A guard rejects any rewrite that drops a record ID. Prompt payloads are fenced so a spreadsheet cell cannot become an instruction. |
+| **Human gate** | A person approves before any customer contact. Approvals live in an SQLite ledger and decisions lock once an outcome exists. |
+| **Fails closed** | An unrecognised consent value blocks outreach instead of guessing. |
+| **Works without AI** | With no key configured, every AI feature switches off and the rule-based text is used. |
+
+**Stack:** Python · pandas · networkx · Streamlit · LangGraph · MCP · SQLite · Azure OpenAI GPT-4o · pytest · Docker (Azure App Service)
+
+📄 More: [Project document](docs/DealerPulse_Project_Document.md) · [Issues and test cases](docs/DealerPulse_Issues_and_Test_Cases.xlsx)
+
+---
+
+# 🛠️ Developer guide
+
+The rest of this file is the technical reference for running, testing and extending the engine.
 
 ## 1. Prerequisites
 
